@@ -331,7 +331,58 @@ function lessonCard(l){
     '<div class="top"><div class="time"><b class="num">'+l.start+'</b><small class="num">עד '+endTime(l)+'</small></div>'+
     '<div class="body"><h4>'+esc(l.title)+'</h4><div class="meta">מפי '+esc(l.teacherName)+' · '+esc(placeName(l.placeId))+'</div>'+
     '<div class="row" style="margin-top:6px"><span class="pill plain">'+LEVELS[l.level]+'</span><span class="pill plain">'+(l.weekly?'שבועי':'חד-פעמי')+'</span>'+statusPill(mySignup(l))+'</div></div></div>'+
-    seatsRow(l)+'</button>';
+    seatsRow(l)+rowGo(l)+'</button>';
+}
+/* The whole row opens the lesson. This is the part that says so. */
+function rowGo(l){
+  if(state.role!=='learner')return '';
+  var s=mySignup(l),full=l.reg>=l.seats;
+  if(s)return '<span class="go in">לפרטי ההרשמה</span>';
+  return full?'<span class="go wait">לרשימת ההמתנה</span>':'<span class="go">להרשמה</span>';
+}
+
+/* ============ הוספה ליומן ============ */
+/* Two ways in, because phones differ: a calendar file (iPhone, Mac, Outlook) and a Google Calendar link (most Android phones).
+   The button leads with the one that fits the device and offers the other beside it. Times are Israel time; a weekly lesson repeats weekly. */
+var APPLE=/iPhone|iPad|iPod|Macintosh/.test((window.navigator&&window.navigator.userAgent)||'');
+function calStamp(dateIso,m){var d=addDays(parse(dateIso),Math.floor(m/1440));m=m%1440;return iso(d).replace(/-/g,'')+'T'+pad(Math.floor(m/60))+pad(m%60)+'00'}
+function calInfo(l){
+  var d=nextDate(l),st=mins(l.start);
+  return {start:calStamp(d,st),end:calStamp(d,st+l.dur),title:l.title,where:placeName(l.placeId)+', להבים',about:'מפי '+l.teacherName+'. שיעורי תורה בלהבים.'};
+}
+function icsEsc(t){return String(t).replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n')}
+function icsFold(line){
+  var out='',n=0;
+  for(var i=0;i<line.length;i++){
+    var c=line.charCodeAt(i),ch=line[i],b=c<0x80?1:c<0x800?2:3;
+    if(c>=0xD800&&c<=0xDBFF&&i+1<line.length){ch+=line[++i];b=4}
+    if(n+b>73){out+='\r\n ';n=1}
+    out+=ch;n+=b;
+  }
+  return out;
+}
+function icsText(l){
+  var c=calInfo(l),now=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
+  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Shiurim Lehavim//HE','CALSCALE:GREGORIAN','METHOD:PUBLISH',
+    'BEGIN:VTIMEZONE','TZID:Asia/Jerusalem',
+    'BEGIN:DAYLIGHT','TZOFFSETFROM:+0200','TZOFFSETTO:+0300','TZNAME:IDT','DTSTART:19700327T020000','RRULE:FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=23,24,25,26,27,28,29;BYDAY=FR','END:DAYLIGHT',
+    'BEGIN:STANDARD','TZOFFSETFROM:+0300','TZOFFSETTO:+0200','TZNAME:IST','DTSTART:19701025T020000','RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU','END:STANDARD',
+    'END:VTIMEZONE',
+    'BEGIN:VEVENT','UID:'+l.id+'@shiurim-lehavim','DTSTAMP:'+now,
+    'DTSTART;TZID=Asia/Jerusalem:'+c.start,'DTEND;TZID=Asia/Jerusalem:'+c.end]
+    .concat(l.weekly?['RRULE:FREQ=WEEKLY']:[])
+    .concat(['SUMMARY:'+icsEsc(c.title),'LOCATION:'+icsEsc(c.where),'DESCRIPTION:'+icsEsc(c.about),'END:VEVENT','END:VCALENDAR'])
+    .map(icsFold).join('\r\n')+'\r\n';
+}
+function googleCalUrl(l){
+  var c=calInfo(l);
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(c.title)+'&dates='+c.start+'%2F'+c.end+'&ctz=Asia%2FJerusalem&location='+encodeURIComponent(c.where)+'&details='+encodeURIComponent(c.about)+(l.weekly?'&recur='+encodeURIComponent('RRULE:FREQ=WEEKLY'):'');
+}
+function calButtons(l,small){
+  function ics(cls,t){return '<a class="'+cls+'" data-cal="ics" download="shiur.ics" href="data:text/calendar;charset=utf-8,'+encodeURIComponent(icsText(l))+'">'+t+'</a>'}
+  function goo(cls,t){return '<a class="'+cls+'" data-cal="google" target="_blank" rel="noopener" href="'+esc(googleCalUrl(l))+'">'+t+'</a>'}
+  var main=small?'btn sm':'btn wide';
+  return '<div class="calrow'+(small?'':' col')+'">'+(APPLE?ics(main,'הוספה ליומן')+goo('linkbtn','או ל-Google Calendar'):goo(main,'הוספה ליומן')+ics('linkbtn','או קובץ ליומן אחר'))+'</div>';
 }
 function viewHeader(){
   var who='';
@@ -369,6 +420,7 @@ function viewMine(){
     var l=lesson(s.lessonId),ck='cancel-'+s.id;
     return '<div class="card"><div class="row between"><h4>'+esc(l.title)+'</h4>'+statusPill(s)+'</div>'+
       '<div class="meta">'+whenText(l)+'<br>'+esc(placeName(l.placeId))+' · '+esc(l.teacherName)+'</div>'+
+      (s.st==='reg'?calButtons(l,true):'')+
       (ui.confirm===ck
         ?'<div class="row"><button class="btn sm danger" data-act="cancel-signup" data-id="'+s.id+'">כן, לבטל את ההרשמה</button><button class="btn sm quiet" data-act="unconfirm">להשאיר</button></div>'
         :'<div class="row"><button class="btn sm quiet" data-act="confirm" data-k="'+ck+'">ביטול הרשמה</button><button class="btn sm quiet" data-act="open-lesson" data-id="'+l.id+'">פרטי השיעור</button></div>')+
@@ -471,7 +523,7 @@ function viewSheet(){
   if(state.role!=='learner')body='';
   else if(s){
     var ck='cancel-'+s.id;
-    body=(s.st==='reg'?'<div class="okmsg" role="status">נרשמת לשיעור. נתראה שם!</div>':'<div class="hintbox" role="status">השיעור מלא. המקום שלך ברשימת ההמתנה: '+s.pos+'. כשיתפנה מקום, הוא עובר אליך אוטומטית.</div>')+
+    body=(s.st==='reg'?'<div class="okmsg" role="status">נרשמת לשיעור. נתראה שם!</div>'+calButtons(l,false):'<div class="hintbox" role="status">השיעור מלא. המקום שלך ברשימת ההמתנה: '+s.pos+'. כשיתפנה מקום, הוא עובר אליך אוטומטית.</div>')+
       (ui.confirm===ck?'<div class="row"><button class="btn danger" data-act="cancel-signup" data-id="'+s.id+'">כן, לבטל את ההרשמה</button><button class="btn quiet" data-act="unconfirm">להשאיר</button></div>'
         :'<button class="btn quiet wide" data-act="confirm" data-k="'+ck+'">ביטול הרשמה</button>');
   }else{

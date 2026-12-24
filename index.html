@@ -50,7 +50,7 @@ html.nosplash #splash{display:none}
 .demo-strip{background:#0C0B0A;color:var(--gold-dim);font-size:11.5px;letter-spacing:.12em;text-align:center;padding:6px 16px;border-bottom:1px solid var(--hair)}
 .mast{position:relative;isolation:isolate;overflow:hidden;background:#0D0C0A;min-height:clamp(500px,150vw,700px);display:flex;flex-direction:column;color:#fff;text-align:center}
 .hero-img{position:absolute;inset:0;z-index:-2;will-change:transform}
-.hero-img i{position:absolute;left:0;right:0;bottom:-9vw;aspect-ratio:1100/1458;background:url(hero.webp?v=1798137183) 50% 100%/100% auto no-repeat;-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 16%);mask-image:linear-gradient(180deg,transparent 0,#000 16%);animation:drift 26s ease-in-out infinite alternate;transform-origin:51% 60%}
+.hero-img i{position:absolute;left:0;right:0;bottom:-9vw;aspect-ratio:1100/1458;background:url(hero.webp?v=1798137435) 50% 100%/100% auto no-repeat;-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 16%);mask-image:linear-gradient(180deg,transparent 0,#000 16%);animation:drift 26s ease-in-out infinite alternate;transform-origin:51% 60%}
 @keyframes drift{from{transform:scale(1)}to{transform:scale(1.035)}}
 .mast::before{content:"";position:absolute;inset:0;z-index:-1;background:
   radial-gradient(90% 46% at 50% 4%,rgba(10,9,8,.55),rgba(10,9,8,0) 70%),
@@ -157,6 +157,15 @@ button.card:active{opacity:.65}
 .btn{border:none;border-radius:var(--r);padding:13px 18px;font-weight:600;font-size:15.5px;letter-spacing:.06em;min-height:50px;color:#17140E;background:var(--gold);transition:background .2s,transform .15s var(--ease)}
 .btn:active{transform:scale(.99);background:var(--gold-hi)}
 .btn.wide{width:100%}
+a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+/* the part of a lesson row that says it can be tapped */
+.go{align-self:flex-end;display:inline-flex;align-items:center;min-height:40px;padding:8px 22px;border-radius:var(--r);background:var(--gold);color:#17140E;font-size:15px;font-weight:600;letter-spacing:.05em}
+.go.wait{background:none;color:var(--gold-hi);box-shadow:inset 0 0 0 1px var(--gold)}
+.go.in{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--hair2);font-weight:400}
+.calrow{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap}
+.calrow.col{flex-direction:column;align-items:stretch;gap:4px}
+.calrow.col .linkbtn{align-self:center}
+.calrow .linkbtn{font-size:13.5px}
 .btn.flame{color:var(--gold-hi);background:none;box-shadow:inset 0 0 0 1px var(--gold)}
 .btn.quiet{color:var(--ink);background:none;box-shadow:inset 0 0 0 1px var(--hair2)}
 .btn.danger{color:var(--bad);background:none;box-shadow:inset 0 0 0 1px rgba(234,146,133,.4)}
@@ -247,8 +256,8 @@ button.card:active{opacity:.65}
 </header>
 <div id="app"></div>
 </div>
-<script src="config.js?v=1798137183"></script>
-<script src="app.js?v=1798137183"></script>
-<script defer src="fx.js?v=1798137183"></script>
+<script src="config.js?v=1798137435"></script>
+<script src="app.js?v=1798137435"></script>
+<script defer src="fx.js?v=1798137435"></script>
 </body>
 </html>
