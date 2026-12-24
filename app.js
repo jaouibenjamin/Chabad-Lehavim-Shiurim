@@ -281,7 +281,7 @@ var api=REMOTE?remoteApi:localApi;
 /* ============ מצב תצוגה ============ */
 var state={places:[],lessons:[],signups:[],teachers:[],role:'learner',me:null};
 var me=null;try{me=JSON.parse(sget('localStorage','shiurim-me')||'null')}catch(e){me=null}
-var ui={tab:'cal',sel:null,weekOff:0,site:'all',sheet:null,tTab:'mine',mTab:'pending',open:{},confirm:null,err:{},draft:{},msg:{},toast:null,loading:true,fatal:false};
+var ui={tab:'pair',sel:null,weekOff:0,site:'all',sheet:null,tTab:'mine',mTab:'pending',open:{},confirm:null,err:{},draft:{},msg:{},toast:null,loading:true,fatal:false};
 var toastTimer=null,busy=false;
 function toast(t){ui.toast=t;clearTimeout(toastTimer);toastTimer=setTimeout(function(){ui.toast=null;render()},3600)}
 function place(id){return state.places.find(function(p){return p.id===id})||{site:'',room:''}}
@@ -415,8 +415,8 @@ function viewCalendar(){
 }
 function viewMine(){
   var mine=state.signups.filter(function(s){return lesson(s.lessonId)});
-  if(!mine.length)return '<div class="empty"><b>עדיין אין לך הרשמות</b>בוחרים שיעור בלוח, ממלאים שם וטלפון, וזהו.</div><button class="btn wide" data-act="tab" data-t="cal">ללוח השיעורים</button>';
-  return '<div class="dayhead plain"><h3>ההרשמות שלי</h3><span>'+nLessons(mine.length)+'</span></div><div class="list">'+mine.map(function(s){
+  if(!mine.length)return '<div class="dayhead plain"><h3>השיעורים שלי</h3><span>עוד אין</span></div><div class="empty"><b>עדיין אין לך הרשמות</b>בוחרים שיעור בלוח, ממלאים שם וטלפון, וזהו.</div><button class="btn quiet wide" data-act="tab" data-t="cal">ללוח השיעורים</button>';
+  return '<div class="dayhead plain"><h3>השיעורים שלי</h3><span>'+nLessons(mine.length)+'</span></div><div class="list">'+mine.map(function(s){
     var l=lesson(s.lessonId),ck='cancel-'+s.id;
     return '<div class="card"><div class="row between"><h4>'+esc(l.title)+'</h4>'+statusPill(s)+'</div>'+
       '<div class="meta">'+whenText(l)+'<br>'+esc(placeName(l.placeId))+' · '+esc(l.teacherName)+'</div>'+
@@ -518,6 +518,7 @@ function viewManager(){
 }
 function viewSheet(){
   if(!ui.sheet)return '';
+  if(ui.sheet.pair)return pairSheet();
   var l=lesson(ui.sheet.id);if(!l)return '';
   var s=mySignup(l),full=l.reg>=l.seats,d=parse(nextDate(l)),hd=hebDate(d),body='';
   if(state.role!=='learner')body='';
@@ -543,6 +544,7 @@ function viewSheet(){
     seatsRow(l)+body+'</div></div>';
 }
 var ICONS={
+  pair:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><circle cx="16.5" cy="9" r="2.6"/><path d="M2.5 20c.6-3.6 2.7-5.4 5.5-5.4s4.9 1.8 5.5 5.4M15 14.7c3.3-.5 5.7 1.3 6.5 4.8"/></svg>',
   cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   mine:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v17l-7-4-7 4z"/><path d="M9 10l2 2 4-4"/></svg>',
   staff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>'
@@ -556,21 +558,30 @@ function render(){
   document.body.setAttribute('data-role',state.role||'learner');
   var appEl=document.getElementById('app'),vk=[state.role,ui.tab,ui.sel,ui.weekOff,ui.site,ui.mTab,ui.tTab,ui.loading].join('|');
   appEl.classList.toggle('enter',vk!==render.vk);render.vk=vk;
+  /* the opening picture belongs to the first screen only; inner screens get a short header */
+  var view=(state.role||'learner')==='learner'&&ui.tab==='pair'?'home':'inner';
+  var place=(state.role||'learner')+'|'+ui.tab;
+  if(render.place&&place!==render.place){try{window.scrollTo(0,0)}catch(e){}}
+  document.body.setAttribute('data-view',view);render.place=place;
+  /* a sheet or a banner that is already on screen should not slide in again on every redraw */
+  var sk=ui.sheet?JSON.stringify(ui.sheet):'',bk=pairBanner?pairBanner.title+pairBanner.text:'';
+  appEl.classList.toggle('still',!!sk&&sk===render.sk);appEl.classList.toggle('still-n',!!bk&&bk===render.bk);render.sk=sk;render.bk=bk;
   var html=viewHeader()+'<main>';
   if(ui.fatal)html+='<div class="empty"><b>אין חיבור לשרת כרגע</b>בודקים את האינטרנט ומנסים שוב.</div><button class="btn wide" data-act="retry">ניסיון נוסף</button>';
-  else if(ui.loading)html+='<div class="empty" role="status"><b>טוענים את לוח השיעורים</b>רק רגע.</div>';
+  else if(ui.loading)html+='<div class="empty" role="status"><b>רק רגע</b>טוענים את הנתונים.</div>';
   else if(state.role==='teacher')html+=viewTeacher();
   else if(state.role==='manager')html+=viewManager();
-  else html+=ui.tab==='cal'?viewCalendar():ui.tab==='mine'?viewMine():viewStaff();
+  else html+=ui.tab==='pair'?viewPair():ui.tab==='cal'?viewCalendar():ui.tab==='mine'?viewPairMine()+viewMine():viewStaff();
   html+='</main>';
   if(!REMOTE)html+='<div class="foot"><span>זה דמו: הנתונים נשמרים רק במכשיר הזה.</span><button class="linkbtn" data-act="reset">איפוס נתוני הדמו</button></div>';
   if(state.role==='learner'&&!ui.loading&&!ui.fatal){
-    html+='<nav class="nav" aria-label="ניווט ראשי">'+[['cal','לוח שיעורים'],['mine','ההרשמות שלי'],['staff','כניסת צוות']].map(function(t){
+    html+='<nav class="nav" aria-label="ניווט ראשי">'+[['pair','שותף ללימוד'],['cal','שיעורים'],['mine','שלי'],['staff','צוות']].map(function(t){
       return '<button class="'+(ui.tab===t[0]?'on':'')+'" data-act="tab" data-t="'+t[0]+'"'+(ui.tab===t[0]?' aria-current="page"':'')+'>'+ICONS[t[0]]+t[1]+'</button>'}).join('')+'</nav>';
   }
-  html+=viewSheet();
+  html+=viewSheet()+pairBannerHtml();
   if(ui.toast)html+='<div class="toast" role="status">'+esc(ui.toast)+'</div>';
   document.getElementById('app').innerHTML=html;
+  pairPaintBadge();
 }
 
 /* ============ פעולות ============ */
@@ -612,6 +623,7 @@ async function doLogin(phone,code){
   await refresh();
 }
 async function submit(name,d){
+  if(name.indexOf('pair-')===0){pairSubmit(name,d);return}
   ui.draft[name]=name==='login'?{phone:d.phone}:d;ui.err={};ui.msg={};
   var r;
   if(name==='signup'){
@@ -656,6 +668,7 @@ async function submit(name,d){
 async function act(a,el){
   var id=el.getAttribute('data-id'),r;
   if(a!=='confirm'&&a!=='cancel-signup'&&a!=='set-status')ui.confirm=null;
+  if(a.indexOf('pair-')===0){pairAct(a,el);return}
   switch(a){
     case 'tab':ui.tab=el.getAttribute('data-t');ui.err={};break;
     case 'day':ui.sel=el.getAttribute('data-d');break;
@@ -671,7 +684,7 @@ async function act(a,el){
       r=await api.cancel(id);ui.confirm=null;await refresh();
       toast(r.ok?(r.promoted?'ההרשמה בוטלה. המקום עבר לראשון ברשימת ההמתנה':'ההרשמה בוטלה'):errText(r));break;
     case 'quick':ui.err={};await doLogin((el.getAttribute('data-r')==='m'?DEMO_M:DEMO_T).phone,(el.getAttribute('data-r')==='m'?DEMO_M:DEMO_T).code);break;
-    case 'logout':await api.logout();ui.tab='cal';ui.err={};ui.msg={};ui.draft={};ui.open={};ui.sheet=null;await refresh();break;
+    case 'logout':await api.logout();ui.tab='pair';ui.err={};ui.msg={};ui.draft={};ui.open={};ui.sheet=null;await refresh();break;
     case 'ttab':ui.tTab=el.getAttribute('data-t');ui.err={};ui.msg={};break;
     case 'mtab':ui.mTab=el.getAttribute('data-t');ui.err={};ui.msg={};break;
     case 'toggle':ui.open[id]=!ui.open[id];break;
@@ -693,7 +706,7 @@ async function act(a,el){
       break;
     case 'reset':
       await api.reset();me=null;sset('localStorage','shiurim-me',null);
-      ui={tab:'cal',sel:null,weekOff:0,site:'all',sheet:null,tTab:'mine',mTab:'pending',open:{},confirm:null,err:{},draft:{},msg:{},toast:null,loading:false,fatal:false};
+      pairReset();ui={tab:'pair',sel:null,weekOff:0,site:'all',sheet:null,tTab:'mine',mTab:'pending',open:{},confirm:null,err:{},draft:{},msg:{},toast:null,loading:false,fatal:false};
       await refresh();pickDefaultDay();toast('נתוני הדמו אופסו');break;
     case 'retry':ui.fatal=false;ui.loading=true;render();await boot();return;
   }
