@@ -134,7 +134,8 @@
   function boot(){
     var canvas=document.getElementById('hero3d'),stage=canvas&&canvas.parentNode;
     if(!canvas)return;
-    var fail=function(){stage.classList.add('flat')};
+    var note=function(w){if(/[?&]debug/.test(location.search)){var d=document.getElementById('demoStrip');if(d){d.hidden=false;d.textContent='3D: '+w}}};
+    var fail=function(e){stage.classList.add('flat');note('off, '+(e&&e.message||e||'no webgl'))};
     var probe=document.createElement('canvas');
     if(!(probe.getContext('webgl2')||probe.getContext('webgl'))){fail();return}
     var still=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -154,14 +155,14 @@
       function frame(now){
         raf=0;var t=(now-t0)/1000;
         px+=(tx-px)*.06;py+=(ty-py)*.06;
-        scroll.rotation.y=(still?.22:Math.sin(t*.45)*.26)+px*.35;
+        scroll.rotation.y=(still?.22:Math.sin(t*.45+1.008)*.26)+px*.35;
         scroll.rotation.x=.20+(still?0:Math.sin(t*.31)*.03)+py*.12;
         scroll.position.y=still?0:Math.sin(t*.8)*.035;
         renderer.render(scene,cam);
         if(!still&&visible&&!document.hidden)raf=requestAnimationFrame(frame);
       }
       function kick(){if(!raf)raf=requestAnimationFrame(frame)}
-      size();frame(performance.now());stage.classList.add('live');
+      size();frame(performance.now());stage.classList.add('live');note('live');setTimeout(function(){stage.classList.add('swap')},700);
       window.addEventListener('resize',function(){size();kick()});
       document.addEventListener('visibilitychange',kick);
       if('IntersectionObserver' in window)new IntersectionObserver(function(e){visible=e[0].isIntersecting;if(visible)kick()}).observe(stage);
@@ -169,7 +170,7 @@
       mast.addEventListener('pointermove',function(e){var r=mast.getBoundingClientRect();tx=((e.clientX-r.left)/r.width-.5)*2;ty=((e.clientY-r.top)/r.height-.5)*2;kick()});
       mast.addEventListener('pointerleave',function(){tx=0;ty=0});
       window.addEventListener('deviceorientation',function(e){if(e.gamma==null)return;tx=Math.max(-1,Math.min(1,e.gamma/30));kick()});
-      canvas.addEventListener('webglcontextlost',function(e){e.preventDefault();fail()});
+      canvas.addEventListener('webglcontextlost',function(e){e.preventDefault();stage.classList.remove('swap','live');fail('context lost')});
     }).catch(fail);
   }
   if(typeof document!=='undefined'){
