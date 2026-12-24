@@ -497,7 +497,7 @@ var ICONS={
 };
 function paintMast(){
   var now=new Date(),h=hebParts(now),el=document.getElementById('hdate'),strip=document.getElementById('demoStrip');
-  if(el)el.innerHTML='יום '+DAYS[now.getDay()]+(h?', '+h.day+' ב'+h.month+' '+h.year:'')+' <span class="num">· '+civDate(now)+'</span>';
+  if(el){el.textContent=h?h.day+' ב'+h.month+' '+h.year:civDate(now);el.setAttribute('aria-label','יום '+DAYS[now.getDay()]+', '+el.textContent+', '+civDate(now))}
   if(strip)strip.hidden=!HINTS;
 }
 function render(){
