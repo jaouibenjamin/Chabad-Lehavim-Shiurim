@@ -502,6 +502,8 @@ function paintMast(){
 }
 function render(){
   document.body.setAttribute('data-role',state.role||'learner');
+  var appEl=document.getElementById('app'),vk=[state.role,ui.tab,ui.sel,ui.weekOff,ui.site,ui.mTab,ui.tTab,ui.loading].join('|');
+  appEl.classList.toggle('enter',vk!==render.vk);render.vk=vk;
   var html=viewHeader()+'<main>';
   if(ui.fatal)html+='<div class="empty"><b>אין חיבור לשרת כרגע</b>בודקים את האינטרנט ומנסים שוב.</div><button class="btn wide" data-act="retry">ניסיון נוסף</button>';
   else if(ui.loading)html+='<div class="empty" role="status"><b>טוענים את לוח השיעורים</b>רק רגע.</div>';
