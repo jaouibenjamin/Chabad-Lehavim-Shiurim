@@ -145,12 +145,12 @@
       var renderer=new THREE.WebGLRenderer({canvas:canvas,alpha:true,antialias:true,powerPreference:'low-power'});
       renderer.setClearColor(0x000000,0);
       var scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(26,2,.1,50),scroll=build(THREE,T);
-      scene.add(scroll);cam.position.set(0,.35,8.4);cam.lookAt(0,-.03,0);
+      scene.add(scroll);cam.position.set(0,.35,8.4);cam.lookAt(0,-.09,0);
       var px=0,py=0,tx=0,ty=0,visible=true,raf=0,t0=performance.now();
       function size(){
         var w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
         renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));renderer.setSize(w,h,false);
-        cam.aspect=w/h;cam.position.z=cam.aspect<1.7?8.4*1.7/cam.aspect:8.4;cam.updateProjectionMatrix();
+        cam.aspect=w/h;cam.position.z=cam.aspect<1.9?8.1*1.9/cam.aspect:8.1;cam.updateProjectionMatrix();
       }
       function frame(now){
         raf=0;var t=(now-t0)/1000;

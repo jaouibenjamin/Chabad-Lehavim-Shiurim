@@ -345,7 +345,6 @@ function dayLessons(d){
 }
 function viewCalendar(){
   var t=new Date(),ws=addDays(weekStart(t),ui.weekOff*7),tIso=iso(t),html='';
-  html+='<div class="pilot"><b>פיילוט קהילתי.</b> בודקים יחד אם יש בלהבים ביקוש לשיעורי תורה קבוצתיים. אם תהיה היענות, נרחיב את זה לאפליקציה מלאה.</div>';
   var label=ui.weekOff===0?'השבוע':ui.weekOff===1?'שבוע הבא':civDate(ws)+' עד '+civDate(addDays(ws,6));
   html+='<div class="weeknav"><h2>'+label+'</h2><div class="arrows"><button class="iconbtn" data-act="week" data-d="-1" aria-label="שבוע קודם"'+(ui.weekOff<=0?' disabled':'')+'>›</button><button class="iconbtn" data-act="week" data-d="1" aria-label="שבוע הבא"'+(ui.weekOff>=4?' disabled':'')+'>‹</button></div></div>';
   html+='<div class="week">';
@@ -360,6 +359,7 @@ function viewCalendar(){
   html+='<div class="dayhead"><div class="initial" aria-hidden="true">'+DAYS_S[sd.getDay()].charAt(0)+'</div><div class="dh"><h3>יום '+DAYS[sd.getDay()]+(hd?', '+hd:'')+'</h3><span class="num">'+civDate(sd)+(list.length?' · '+nLessons(list.length):'')+'</span></div></div>';
   html+=list.length?'<div class="list">'+list.map(lessonCard).join('')+'</div>'
     :'<div class="empty"><b>אין שיעורים ביום הזה</b>אפשר לבחור יום אחר בשבוע, או לעבור לשבוע הבא.</div>';
+  html+='<div class="pilot"><b>פיילוט קהילתי.</b> בודקים יחד אם יש בלהבים ביקוש לשיעורי תורה קבוצתיים. אם תהיה היענות, נרחיב את זה לאפליקציה מלאה.</div>';
   return html;
 }
 function viewMine(){
