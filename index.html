@@ -48,13 +48,13 @@ html.nosplash #splash{display:none}
 
 /* first screen: the photograph */
 .demo-strip{background:#0C0B0A;color:var(--gold-dim);font-size:11.5px;letter-spacing:.12em;text-align:center;padding:6px 16px;border-bottom:1px solid var(--hair)}
-.mast{position:relative;isolation:isolate;overflow:hidden;min-height:min(78vh,640px);display:flex;flex-direction:column;color:#fff;text-align:center}
+.mast{position:relative;isolation:isolate;overflow:hidden;background:#0D0C0A;min-height:clamp(500px,150vw,700px);display:flex;flex-direction:column;color:#fff;text-align:center}
 .hero-img{position:absolute;inset:0;z-index:-2;will-change:transform}
-.hero-img i{position:absolute;inset:-3%;background:#0E0D0C url(hero.webp?v=1798136329) 0% 8%/auto max(122%,min(141vw,733px)) no-repeat;animation:drift 26s ease-in-out infinite alternate;transform-origin:48% 62%}
-@keyframes drift{from{transform:scale(1)}to{transform:scale(1.09) translate(-1.2%,-1%)}}
+.hero-img i{position:absolute;left:0;right:0;bottom:-9vw;aspect-ratio:1100/1458;background:url(hero.webp?v=1798137183) 50% 100%/100% auto no-repeat;-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 16%);mask-image:linear-gradient(180deg,transparent 0,#000 16%);animation:drift 26s ease-in-out infinite alternate;transform-origin:51% 60%}
+@keyframes drift{from{transform:scale(1)}to{transform:scale(1.035)}}
 .mast::before{content:"";position:absolute;inset:0;z-index:-1;background:
   radial-gradient(90% 46% at 50% 4%,rgba(10,9,8,.55),rgba(10,9,8,0) 70%),
-  linear-gradient(180deg,rgba(13,12,11,.78) 0%,rgba(13,12,11,.28) 32%,rgba(13,12,11,0) 54%,rgba(19,18,17,.5) 82%,var(--bg) 97%)}
+  linear-gradient(180deg,rgba(13,12,11,.7) 0%,rgba(13,12,11,.2) 30%,rgba(13,12,11,0) 46%,rgba(13,12,11,0) 80%,rgba(19,18,17,.62) 92%,var(--bg) 100%)}
 .topbar{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:16px 20px 0}
 .topbar .brand{font-family:var(--display);font-size:17px;letter-spacing:.04em;color:#fff}
 .hero-copy{display:flex;flex-direction:column;align-items:center;gap:6px;padding:clamp(26px,7vh,58px) 22px 0;will-change:transform,opacity}
@@ -79,7 +79,9 @@ body[data-role="teacher"] .mast,body[data-role="manager"] .mast{min-height:0;pad
 body[data-role="teacher"] .hero-copy,body[data-role="manager"] .hero-copy{padding-top:18px}
 body[data-role="teacher"] .mast h1,body[data-role="manager"] .mast h1{font-size:30px}
 body[data-role="teacher"] .epi,body[data-role="manager"] .epi,body[data-role="teacher"] .cta,body[data-role="manager"] .cta,body[data-role="teacher"] .orn,body[data-role="manager"] .orn{display:none}
-body[data-role="teacher"] .hero-img i,body[data-role="manager"] .hero-img i{background-position:50% 24%;background-size:cover;animation:none;filter:brightness(.55)}
+body[data-role="teacher"] .hero-img i,body[data-role="manager"] .hero-img i{top:0;bottom:0;aspect-ratio:auto;-webkit-mask-image:none;mask-image:none;background-position:50% 24%;background-size:cover;animation:none;filter:brightness(.55)}
+/* wide screens: the photograph fills the band and stays centred on the table */
+@media (min-width:700px){.mast{min-height:min(78vh,640px)}.hero-img i{top:0;bottom:0;aspect-ratio:auto;-webkit-mask-image:none;mask-image:none;background-size:cover;background-position:50% 58%}}
 .rolebar{border-bottom:1px solid var(--hair);padding:13px 18px;display:flex;align-items:baseline;gap:10px;justify-content:space-between}
 .rolebar .who{font-family:var(--display);font-size:17px;display:flex;gap:10px;align-items:center;min-width:0}
 .rolebar .who span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -245,8 +247,8 @@ button.card:active{opacity:.65}
 </header>
 <div id="app"></div>
 </div>
-<script src="config.js?v=1798136329"></script>
-<script src="app.js?v=1798136329"></script>
-<script defer src="fx.js?v=1798136329"></script>
+<script src="config.js?v=1798137183"></script>
+<script src="app.js?v=1798137183"></script>
+<script defer src="fx.js?v=1798137183"></script>
 </body>
 </html>
