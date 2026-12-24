@@ -558,6 +558,13 @@ function render(){
   document.body.setAttribute('data-role',state.role||'learner');
   var appEl=document.getElementById('app'),vk=[state.role,ui.tab,ui.sel,ui.weekOff,ui.site,ui.mTab,ui.tTab,ui.loading].join('|');
   appEl.classList.toggle('enter',vk!==render.vk);render.vk=vk;
+  /* the opening picture belongs to the first screen only; inner screens get a short header */
+  var view=(state.role||'learner')==='learner'&&ui.tab==='pair'?'home':'inner';
+  if(render.view&&view!==render.view){try{window.scrollTo(0,0)}catch(e){}}
+  document.body.setAttribute('data-view',view);render.view=view;
+  /* a sheet or a banner that is already on screen should not slide in again on every redraw */
+  var sk=ui.sheet?JSON.stringify(ui.sheet):'',bk=pairBanner?pairBanner.title+pairBanner.text:'';
+  appEl.classList.toggle('still',!!sk&&sk===render.sk);appEl.classList.toggle('still-n',!!bk&&bk===render.bk);render.sk=sk;render.bk=bk;
   var html=viewHeader()+'<main>';
   if(ui.fatal)html+='<div class="empty"><b>אין חיבור לשרת כרגע</b>בודקים את האינטרנט ומנסים שוב.</div><button class="btn wide" data-act="retry">ניסיון נוסף</button>';
   else if(ui.loading)html+='<div class="empty" role="status"><b>רק רגע</b>טוענים את הנתונים.</div>';
