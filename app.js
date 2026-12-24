@@ -31,22 +31,25 @@ function store(kind){try{var s=window[kind];s.getItem('x');return s}catch(e){ret
 function sget(kind,k){var s=store(kind);try{return s?s.getItem(k):null}catch(e){return null}}
 function sset(kind,k,v){var s=store(kind);try{if(s){if(v==null)s.removeItem(k);else s.setItem(k,v)}}catch(e){}}
 
-/* תאריך עברי: יום באותיות וחודש */
-function gim(n){
-  if(n===15)return 'ט״ו'; if(n===16)return 'ט״ז';
-  var tens=['','י','כ','ל'],ones=['','א','ב','ג','ד','ה','ו','ז','ח','ט'];
-  var s=tens[Math.floor(n/10)]+ones[n%10];
-  return s.length>1?s.slice(0,-1)+'״'+s.slice(-1):s+'׳';
+/* תאריך עברי באותיות: יום, חודש ושנה */
+function heLetters(n){
+  var s='';while(n>=400){s+='ת';n-=400}
+  s+=['','ק','ר','ש'][Math.floor(n/100)];n%=100;
+  if(n===15)return s+'טו';if(n===16)return s+'טז';
+  return s+['','י','כ','ל','מ','נ','ס','ע','פ','צ'][Math.floor(n/10)]+['','א','ב','ג','ד','ה','ו','ז','ח','ט'][n%10];
 }
-function hebDate(d){
+function gim(n){var s=heLetters(n);return s.length>1?s.slice(0,-1)+'״'+s.slice(-1):s+'׳'}
+function hebParts(d){
   try{
-    var parts=new Intl.DateTimeFormat('he-u-ca-hebrew',{day:'numeric',month:'long'}).formatToParts(d);
-    var day=0,month='';
-    parts.forEach(function(p){if(p.type==='day')day=parseInt(p.value,10);if(p.type==='month')month=p.value});
-    if(!day||!month||day>30)return '';
-    return gim(day)+' ב'+month;
-  }catch(e){return ''}
+    var parts=new Intl.DateTimeFormat('he-u-ca-hebrew',{day:'numeric',month:'long',year:'numeric'}).formatToParts(d);
+    var day=0,month='',year=0;
+    parts.forEach(function(p){if(p.type==='day')day=parseInt(p.value,10);if(p.type==='month')month=p.value;if(p.type==='year')year=parseInt(p.value,10)});
+    if(!day||!month||day>30||!(year>5000&&year<6000))return null;
+    return {day:gim(day),month:month,year:gim(year%1000)};
+  }catch(e){return null}
 }
+function hebDate(d){var h=hebParts(d);return h?h.day+' ב'+h.month:''}
+function nLessons(n){return n===1?'שיעור אחד':n+' שיעורים'}
 function civDate(d){return d.getDate()+'.'+(d.getMonth()+1)}
 
 /* ============ מצב דמו: "שרת" מקומי בדפדפן ============ */
@@ -314,7 +317,6 @@ function pickDefaultDay(){
 function mySignup(l){return state.role==='learner'?state.signups.find(function(s){return s.lessonId===l.id})||null:null}
 
 /* ============ רכיבים ============ */
-var FLAME='<svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="1.5"/><path d="M20 7c1 5 7 8 7 15a7 7 0 0 1-14 0c0-3 1.5-5 3-6 .2 2 1 3 2 3.5C18 16 17 11 20 7z" fill="#F2A541"/><path d="M20 19c.6 2 3 3 3 5.5a3 3 0 0 1-6 0c0-2 2-3 3-5.5z" fill="#FFE3AE"/><rect x="11" y="31" width="18" height="2.5" rx="1.2" fill="rgba(255,255,255,.7)"/></svg>';
 function seatsRow(l){
   var n=l.reg,full=n>=l.seats,pct=Math.min(100,Math.round(n/l.seats*100));
   return '<div class="seats"><div class="bar'+(full?' full':'')+'"><i style="width:'+pct+'%"></i></div><span class="num">'+n+' מתוך '+l.seats+'</span>'+
@@ -327,17 +329,15 @@ function statusPill(s){
 function lessonCard(l){
   return '<button class="card" data-act="open-lesson" data-id="'+l.id+'">'+
     '<div class="top"><div class="time"><b class="num">'+l.start+'</b><small class="num">עד '+endTime(l)+'</small></div>'+
-    '<div class="body"><h4>'+esc(l.title)+'</h4><div class="meta">'+esc(l.teacherName)+' · '+esc(placeName(l.placeId))+'</div>'+
+    '<div class="body"><h4>'+esc(l.title)+'</h4><div class="meta">מפי '+esc(l.teacherName)+' · '+esc(placeName(l.placeId))+'</div>'+
     '<div class="row" style="margin-top:6px"><span class="pill plain">'+LEVELS[l.level]+'</span><span class="pill plain">'+(l.weekly?'שבועי':'חד-פעמי')+'</span>'+statusPill(mySignup(l))+'</div></div></div>'+
     seatsRow(l)+'</button>';
 }
 function viewHeader(){
-  var now=new Date(),h=hebDate(now),who='';
+  var who='';
   if(state.role==='teacher')who='<div class="rolebar"><div class="who"><b class="chip-role">מלמד</b><span>'+esc(state.me.name)+'</span></div><button class="btn-ghost-light" data-act="logout">יציאה</button></div>';
   if(state.role==='manager')who='<div class="rolebar"><div class="who"><b class="chip-role">מנהל</b><span>'+esc(state.me.name)+' · ניהול השיעורים</span></div><button class="btn-ghost-light" data-act="logout">יציאה</button></div>';
-  return (HINTS?'<div class="demo-strip">דמו · כל השמות והטלפונים כאן בדויים</div>':'')+
-    '<header class="mast">'+FLAME+'<div class="grow"><h1>שיעורי תורה בלהבים</h1><div class="sub">בית חב״ד להבים · פיילוט קהילתי</div></div>'+
-    '<div class="hdate">'+(h?'<b>'+h+'</b>':'')+'יום '+DAYS[now.getDay()]+' '+civDate(now)+'</div></header>'+who;
+  return who;
 }
 function dayLessons(d){
   return state.lessons.filter(function(l){return l.status==='approved'&&occursOn(l,d)&&(ui.site==='all'||place(l.placeId).site===ui.site)})
@@ -350,14 +350,14 @@ function viewCalendar(){
   html+='<div class="weeknav"><h2>'+label+'</h2><div class="arrows"><button class="iconbtn" data-act="week" data-d="-1" aria-label="שבוע קודם"'+(ui.weekOff<=0?' disabled':'')+'>›</button><button class="iconbtn" data-act="week" data-d="1" aria-label="שבוע הבא"'+(ui.weekOff>=4?' disabled':'')+'>‹</button></div></div>';
   html+='<div class="week">';
   for(var i=0;i<7;i++){
-    var d=iso(addDays(ws,i)),n=dayLessons(d).length,dots='';
+    var d=iso(addDays(ws,i)),n=dayLessons(d).length,dots='',hp=hebParts(parse(d));
     for(var j=0;j<Math.min(n,3);j++)dots+='<i></i>';
-    html+='<button class="day'+(d===ui.sel?' sel':'')+(d===tIso?' today':'')+'" data-act="day" data-d="'+d+'" aria-label="יום '+DAYS[i]+' '+civDate(parse(d))+', '+n+' שיעורים"'+(d===ui.sel?' aria-current="date"':'')+'><span class="dn">'+DAYS_S[i]+'</span><span class="dd num">'+parse(d).getDate()+'</span><span class="dots">'+dots+'</span></button>';
+    html+='<button class="day'+(d===ui.sel?' sel':'')+(d===tIso?' today':'')+'" data-act="day" data-d="'+d+'" aria-label="יום '+DAYS[i]+' '+civDate(parse(d))+', '+nLessons(n)+'"'+(d===ui.sel?' aria-current="date"':'')+'><span class="dn">'+DAYS_S[i]+'</span><span class="dd">'+(hp?hp.day:parse(d).getDate())+'</span><span class="dc num">'+civDate(parse(d))+'</span><span class="dots">'+dots+'</span></button>';
   }
   html+='</div>';
   html+='<div class="filters">'+[['all','כל המקומות'],['בית חב״ד','בית חב״ד'],['בית הכנסת','בית הכנסת']].map(function(f){return '<button class="fchip'+(ui.site===f[0]?' on':'')+'" data-act="site" data-s="'+f[0]+'">'+f[1]+'</button>'}).join('')+'</div>';
   var sd=parse(ui.sel),list=dayLessons(ui.sel),hd=hebDate(sd);
-  html+='<div class="dayhead"><h3>יום '+DAYS[sd.getDay()]+', '+civDate(sd)+'</h3><span>'+(hd?hd:'')+(hd&&list.length?' · ':'')+(list.length?list.length+' שיעורים':'')+'</span></div>';
+  html+='<div class="dayhead"><div class="initial" aria-hidden="true">'+DAYS_S[sd.getDay()].charAt(0)+'</div><div class="dh"><h3>יום '+DAYS[sd.getDay()]+(hd?', '+hd:'')+'</h3><span class="num">'+civDate(sd)+(list.length?' · '+nLessons(list.length):'')+'</span></div></div>';
   html+=list.length?'<div class="list">'+list.map(lessonCard).join('')+'</div>'
     :'<div class="empty"><b>אין שיעורים ביום הזה</b>אפשר לבחור יום אחר בשבוע, או לעבור לשבוע הבא.</div>';
   return html;
@@ -365,7 +365,7 @@ function viewCalendar(){
 function viewMine(){
   var mine=state.signups.filter(function(s){return lesson(s.lessonId)});
   if(!mine.length)return '<div class="empty"><b>עדיין אין לך הרשמות</b>בוחרים שיעור בלוח, ממלאים שם וטלפון, וזהו.</div><button class="btn wide" data-act="tab" data-t="cal">ללוח השיעורים</button>';
-  return '<div class="dayhead"><h3>ההרשמות שלי</h3><span>'+mine.length+' שיעורים</span></div><div class="list">'+mine.map(function(s){
+  return '<div class="dayhead plain"><h3>ההרשמות שלי</h3><span>'+nLessons(mine.length)+'</span></div><div class="list">'+mine.map(function(s){
     var l=lesson(s.lessonId),ck='cancel-'+s.id;
     return '<div class="card"><div class="row between"><h4>'+esc(l.title)+'</h4>'+statusPill(s)+'</div>'+
       '<div class="meta">'+whenText(l)+'<br>'+esc(placeName(l.placeId))+' · '+esc(l.teacherName)+'</div>'+
@@ -453,7 +453,7 @@ function viewManager(){
   }else{
     html+='<div class="list">'+state.teachers.map(function(t){
       return '<div class="card"><div class="row between"><h4>'+esc(t.name)+'</h4>'+(t.active?'<span class="pill ok">יכול להיכנס</span>':'<span class="pill bad">כניסה חסומה</span>')+'</div>'+
-        '<div class="meta"><span class="ltr">'+fmtPhone(t.phone)+'</span> · '+t.lessons+' שיעורים פעילים</div>'+
+        '<div class="meta"><span class="ltr">'+fmtPhone(t.phone)+'</span> · '+(t.lessons===1?'שיעור פעיל אחד':t.lessons+' שיעורים פעילים')+'</div>'+
         '<div class="row"><button class="btn sm quiet" data-act="teacher" data-a="toggle" data-id="'+t.id+'">'+(t.active?'חסימת כניסה':'החזרת כניסה')+'</button><button class="btn sm quiet" data-act="teacher" data-a="reset_code" data-id="'+t.id+'">קוד חדש</button></div></div>';
     }).join('')+'</div>';
     html+='<form class="panel" data-form="teacher" novalidate><h3>הוספת מלמד</h3>'+
@@ -495,7 +495,13 @@ var ICONS={
   mine:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v17l-7-4-7 4z"/><path d="M9 10l2 2 4-4"/></svg>',
   staff:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>'
 };
+function paintMast(){
+  var now=new Date(),h=hebParts(now),el=document.getElementById('hdate'),strip=document.getElementById('demoStrip');
+  if(el)el.innerHTML='יום '+DAYS[now.getDay()]+(h?', '+h.day+' ב'+h.month+' '+h.year:'')+' <span class="num">· '+civDate(now)+'</span>';
+  if(strip)strip.hidden=!HINTS;
+}
 function render(){
+  document.body.setAttribute('data-role',state.role||'learner');
   var html=viewHeader()+'<main>';
   if(ui.fatal)html+='<div class="empty"><b>אין חיבור לשרת כרגע</b>בודקים את האינטרנט ומנסים שוב.</div><button class="btn wide" data-act="retry">ניסיון נוסף</button>';
   else if(ui.loading)html+='<div class="empty" role="status"><b>טוענים את לוח השיעורים</b>רק רגע.</div>';
@@ -671,7 +677,7 @@ function start(d){
   if(!REMOTE&&d&&d.local&&d.local.v===2)local=d.local;
   if(d&&d.ui)Object.keys(d.ui).forEach(function(k){ui[k]=d.ui[k]});
   ui.toast=null;ui.loading=true;ui.fatal=false;
-  render();
+  paintMast();render();
   return boot();
 }
 var hot=window.claude&&window.claude.hot;
