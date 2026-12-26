@@ -283,7 +283,7 @@ var state={places:[],lessons:[],signups:[],teachers:[],role:'learner',me:null};
 var me=null;try{me=JSON.parse(sget('localStorage','shiurim-me')||'null')}catch(e){me=null}
 var ui={tab:'pair',sel:null,weekOff:0,site:'all',sheet:null,tTab:'mine',mTab:'pending',open:{},confirm:null,err:{},draft:{},msg:{},toast:null,loading:true,fatal:false};
 var toastTimer=null,busy=false;
-function toast(t){ui.toast=t;clearTimeout(toastTimer);toastTimer=setTimeout(function(){ui.toast=null;render()},3600)}
+function toast(t){ui.toast=t;clearTimeout(toastTimer);toastTimer=setTimeout(function(){ui.toast=null;redraw()},3600)}
 function place(id){return state.places.find(function(p){return p.id===id})||{site:'',room:''}}
 function placeName(id){var p=place(id);return p.site+' · '+p.room}
 function lesson(id){return state.lessons.find(function(l){return l.id===id})}
@@ -489,7 +489,7 @@ function viewManager(){
   var reg=0,wait=0,seats=0;
   appr.forEach(function(l){reg+=l.reg;wait+=l.wait;seats+=l.seats});
   var html='<div class="tiles"><div class="tile"><b class="num">'+appr.length+'</b><span>שיעורים פעילים</span></div><div class="tile"><b class="num">'+reg+'</b><span>נרשמים</span></div><div class="tile"><b class="num">'+wait+'</b><span>ברשימות המתנה</span></div><div class="tile"><b class="num">'+(seats?Math.round(reg/seats*100):0)+'%</b><span>תפוסה</span></div></div>';
-  html+='<div class="tabs">'+[['pending','לאישור',pend.length],['lessons','שיעורים',0],['teachers','מלמדים',0]].map(function(t){return '<button class="tab'+(ui.mTab===t[0]?' on':'')+'" data-act="mtab" data-t="'+t[0]+'">'+t[1]+(t[2]?'<span class="badge num">'+t[2]+'</span>':'')+'</button>'}).join('')+'</div>';
+  html+='<div class="tabs">'+[['pending','לאישור',pend.length],['lessons','שיעורים',0],['teachers','מלמדים',0]].concat(PAIR_ON?[['pairs','שותפים',0]]:[]).map(function(t){return '<button class="tab'+(ui.mTab===t[0]?' on':'')+'" data-act="mtab" data-t="'+t[0]+'">'+t[1]+(t[2]?'<span class="badge num">'+t[2]+'</span>':'')+'</button>'}).join('')+'</div>';
   if(ui.msg.m)html+='<div class="okmsg" role="status">'+esc(ui.msg.m)+'</div>';
   if(ui.err.m)html+='<div class="err" role="alert">'+esc(ui.err.m)+'</div>';
   if(ui.mTab==='pending'){
@@ -499,6 +499,8 @@ function viewManager(){
         (l.desc?'<div class="note">'+esc(l.desc)+'</div>':'')+
         '<div class="row"><button class="btn sm" data-act="set-status" data-s="approved" data-id="'+l.id+'">אישור ופרסום בלוח</button><button class="btn sm quiet" data-act="set-status" data-s="rejected" data-id="'+l.id+'">לא לאשר</button></div></div>';
     }).join('')+'</div>':'<div class="empty"><b>אין שיעורים שמחכים לאישור</b>כשמלמד יפתח שיעור חדש, הוא יופיע כאן.</div>';
+  }else if(ui.mTab==='pairs'){
+    html+=viewPairAdmin();
   }else if(ui.mTab==='lessons'){
     var all=appr.slice().sort(function(a,b){return a.dow-b.dow||mins(a.start)-mins(b.start)});
     html+=all.length?'<div class="list">'+all.map(function(l){return staffLessonCard(l,true)}).join('')+'</div>':'<div class="empty"><b>עדיין אין שיעורים פעילים</b>שיעור שמאושר מופיע כאן ובלוח.</div>';
@@ -583,6 +585,30 @@ function render(){
   document.getElementById('app').innerHTML=html;
   pairPaintBadge();
 }
+/* A redraw that nobody asked for (a notice that times out, a look at the server) must not wipe what is being
+   typed: the fields of an open form keep their values, the cursor and the scroll position. */
+function redraw(){
+  if(busy)return;
+  var app=document.getElementById('app'),act=document.activeElement,keep=[],focus=null,sheet=app.querySelector('.sheet'),top=sheet?sheet.scrollTop:0;
+  Array.prototype.forEach.call(app.querySelectorAll('form[data-form]'),function(f){
+    var fn=f.getAttribute('data-form');
+    Array.prototype.forEach.call(f.querySelectorAll('input,select,textarea'),function(el){
+      if(!el.name)return;
+      var pick=el.type==='radio'||el.type==='checkbox',k=[fn,el.name,pick?el.value:null,pick?el.checked:el.value];
+      keep.push(k);
+      if(el===act){focus=k.slice(0,3);try{focus.push(el.selectionStart,el.selectionEnd)}catch(e){}}
+    });
+  });
+  render();
+  function find(k){
+    var f=app.querySelector('form[data-form="'+k[0]+'"]');
+    return f?Array.prototype.filter.call(f.querySelectorAll('input,select,textarea'),function(el){return el.name===k[1]&&(k[2]===null||el.value===k[2])})[0]:null;
+  }
+  keep.forEach(function(k){var el=find(k);if(!el)return;if(k[2]===null)el.value=k[3];else el.checked=k[3]});
+  sheet=app.querySelector('.sheet');if(sheet&&top)sheet.scrollTop=top;
+  var el=focus&&find(focus);
+  if(el){try{el.focus({preventScroll:true});if(typeof focus[3]==='number')el.setSelectionRange(focus[3],focus[4])}catch(e){}}
+}
 
 /* ============ פעולות ============ */
 var ERR={
@@ -623,7 +649,7 @@ async function doLogin(phone,code){
   await refresh();
 }
 async function submit(name,d){
-  if(name.indexOf('pair-')===0){pairSubmit(name,d);return}
+  if(name.indexOf('pair-')===0){await pairSubmit(name,d);return}
   ui.draft[name]=name==='login'?{phone:d.phone}:d;ui.err={};ui.msg={};
   var r;
   if(name==='signup'){
@@ -668,9 +694,10 @@ async function submit(name,d){
 async function act(a,el){
   var id=el.getAttribute('data-id'),r;
   if(a!=='confirm'&&a!=='cancel-signup'&&a!=='set-status')ui.confirm=null;
-  if(a.indexOf('pair-')===0){pairAct(a,el);return}
+  if(a.indexOf('pair-')===0){await pairAct(a,el);return}
+  pairConfirm=null;
   switch(a){
-    case 'tab':ui.tab=el.getAttribute('data-t');ui.err={};break;
+    case 'tab':ui.tab=el.getAttribute('data-t');ui.err={};if(ui.tab==='pair'||ui.tab==='mine')pairLook();break;
     case 'day':ui.sel=el.getAttribute('data-d');break;
     case 'week':
       ui.weekOff=Math.max(0,Math.min(4,ui.weekOff+parseInt(el.getAttribute('data-d'),10)));
@@ -684,9 +711,11 @@ async function act(a,el){
       r=await api.cancel(id);ui.confirm=null;await refresh();
       toast(r.ok?(r.promoted?'ההרשמה בוטלה. המקום עבר לראשון ברשימת ההמתנה':'ההרשמה בוטלה'):errText(r));break;
     case 'quick':ui.err={};await doLogin((el.getAttribute('data-r')==='m'?DEMO_M:DEMO_T).phone,(el.getAttribute('data-r')==='m'?DEMO_M:DEMO_T).code);break;
-    case 'logout':await api.logout();ui.tab='pair';ui.err={};ui.msg={};ui.draft={};ui.open={};ui.sheet=null;await refresh();break;
+    case 'logout':await api.logout();ui.tab='pair';ui.err={};ui.msg={};ui.draft={};ui.open={};ui.sheet=null;pairAdmin=null;await refresh();await pairRefresh(true);break;
     case 'ttab':ui.tTab=el.getAttribute('data-t');ui.err={};ui.msg={};break;
-    case 'mtab':ui.mTab=el.getAttribute('data-t');ui.err={};ui.msg={};break;
+    case 'mtab':ui.mTab=el.getAttribute('data-t');ui.err={};ui.msg={};
+      if(ui.mTab==='pairs'){pairAdmin=null;if(await afterSession(await pairAdminLoad()))break}
+      break;
     case 'toggle':ui.open[id]=!ui.open[id];break;
     case 'set-status':
       var st=el.getAttribute('data-s'),l=lesson(id),title=l?l.title:'';
@@ -744,7 +773,7 @@ function start(d){
   if(!REMOTE&&d&&d.local&&d.local.v===2)local=d.local;
   if(d&&d.ui)Object.keys(d.ui).forEach(function(k){ui[k]=d.ui[k]});
   ui.toast=null;ui.loading=true;ui.fatal=false;
-  paintMast();render();
+  paintMast();render();pairStart();
   return boot();
 }
 var hot=window.claude&&window.claude.hot;
