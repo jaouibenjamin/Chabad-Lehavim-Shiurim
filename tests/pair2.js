@@ -6,13 +6,13 @@ const {serve,sql,rpc}=require('./srv.js');
 const dir=process.argv[2]||path.join(__dirname,'..'),PORT=54329;
 let n=0,fails=0;const ok=(c,t)=>{n++;if(!c){fails++;console.log('FAIL',t)}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-function open(){
+function open(noBoard){
   let html=fs.readFileSync(path.join(dir,'index.html'),'utf8').replace(/<link[^>]*>/g,'');
   html=html.replace(/<script (defer )?src="([^"?]+)[^"]*"><\/script>/g,(m,d,f)=>'<script>'+(f==='config.js'
     ?"window.SHIURIM_CONFIG={url:'http://127.0.0.1:"+PORT+"',key:'local-test',demoHints:true,pairing:true};"
     :fs.readFileSync(path.join(dir,f),'utf8'))+'</script>');
   const dom=new JSDOM(html,{runScripts:'dangerously',pretendToBeVisual:true,url:'https://example.test/',
-    beforeParse(w){w.fetch=(u,o)=>fetch(u,o);if(!w.crypto||!w.crypto.getRandomValues)Object.defineProperty(w,'crypto',{value:require('crypto').webcrypto});w.scrollTo=()=>{}}});
+    beforeParse(w){w.fetch=(u,o)=>noBoard&&/pair_board/.test(String(u))?Promise.reject(new Error('offline')):fetch(u,o);if(!w.crypto||!w.crypto.getRandomValues)Object.defineProperty(w,'crypto',{value:require('crypto').webcrypto});w.scrollTo=()=>{}}});
   const w=dom.window,d=w.document;
   const u={w,d,$:s=>d.querySelector(s),$$:s=>[...d.querySelectorAll(s)],
     text:()=>d.getElementById('app').textContent,
@@ -129,6 +129,7 @@ function open(){
   ok(/למחוק את השם והטלפון שלך/.test(dana.text()),'deleting my details asks first');
   await dana.click(dana.$('[data-act="pair-forget"][data-sure]'));
   ok(sql("select count(*) from app.pair_people where phone='0501110001'")==='0','Dana\'s details are gone from the server');
+  ok(dana.w.localStorage.getItem('shiurim-me')===null&&dana.w.localStorage.getItem('shiurim-pair-mine-v1')===null,'and the name, phone and marked topics kept in her browser are gone too');
 
   // the rabbi's tab
   await dana.tab('staff');
@@ -140,6 +141,55 @@ function open(){
   await dana.click(dana.$('[data-act="pair-admin-remove"]'));await dana.click(dana.$('[data-act="pair-admin-remove"][data-sure]'));
   ok(/עוד אין בקשות לשותף/.test(dana.text()),'the rabbi removed it');
   await dana.click(dana.$('[data-act="logout"]'));await sleep(600);
+
+  // what is being typed survives a redraw that nobody asked for
+  await yoav.tab('pair');await yoav.click(yoav.$('[data-act="pair-new"]'));
+  yoav.$('#pr-topic').value='hasidut';yoav.$('#pr-note').value='פעם בשבוע, בנחת';yoav.$('#pr-note').focus();
+  yoav.w.toast('בדיקה');await sleep(3900);
+  ok(!!yoav.$('.sheet')&&yoav.$('#pr-note').value==='פעם בשבוע, בנחת'&&yoav.$('#pr-topic').value==='hasidut'&&yoav.d.activeElement===yoav.$('#pr-note'),'a notice that times out leaves the open form as it was, with the cursor in place');
+  yoav.w.pairLook();await sleep(500);
+  ok(yoav.$('#pr-note').value==='פעם בשבוע, בנחת'&&yoav.$('#pr-topic').value==='hasidut','a look at the server while typing leaves the form as it was');
+  await yoav.submit('pair-new');
+  const yk=yoav.w.localStorage.getItem('shiurim-device'),RH=sql("select r.id from app.pair_requests r where r.topic='hasidut' and r.status='open'");
+  ok(!yoav.$('.sheet')&&RH.length===36,'Yoav posted a second request');
+
+  // an older answer that arrives late does not replace a newer one
+  const real=yoav.w.rpc;let boards=0;
+  yoav.w.rpc=async(fn,a)=>{const r=await real(fn,a);if(fn==='pair_board'&&++boards===1)await sleep(700);return r};
+  const late=yoav.w.pairRefresh(true);await sleep(250);
+  const zk='z'.repeat(40),zAsk=rpc('pair_ask',{p_device:zk,p_name:'זיו אלון',p_phone:'0506060606',p_request:RH}).id;
+  await yoav.w.pairRefresh(true);
+  ok(yoav.w.P.incoming.some(i=>i.id===zAsk),'the newer answer shows the new ask');
+  await late;await sleep(100);
+  ok(yoav.w.P.incoming.some(i=>i.id===zAsk),'the older answer, landing late, is ignored');
+  yoav.w.rpc=real;
+
+  // the owner picks one of two askers: the other was not told no, and may ask again if the request reopens
+  const row=u=>u.$$('.pairrow').find(x=>/חסידות/.test(x.textContent));
+  await guest.tab('cal');await guest.tab('pair');
+  await guest.click(row(guest).querySelector('[data-act="pair-join"]'));await guest.submit('pair-join');
+  await yoav.tab('cal');await yoav.tab('mine');
+  ok(/יש פנייה שמחכה לך/.test(yoav.text())&&!!yoav.$('[data-act="pair-remove"]'),'an open request can be taken down also while asks wait');
+  ok(rpc('pair_decide',{p_device:yk,p_ask:zAsk,p_approve:true}).ok,'Yoav approves the other asker');
+  await guest.tab('cal');await guest.tab('mine');
+  ok(/נמצא שותף אחר/.test(guest.text())&&guest.phones().length===0,'the guest sees that someone else was chosen, and no phone');
+  ok(rpc('pair_cancel_ask',{p_device:zk,p_ask:zAsk}).ok,'the chosen partner backs out');
+  await guest.tab('cal');await guest.tab('pair');
+  ok(!!row(guest)&&!!row(guest).querySelector('[data-act="pair-join"]'),'the request is open again and the guest can ask again');
+  await guest.click(row(guest).querySelector('[data-act="pair-join"]'));await guest.submit('pair-join');
+  ok(!guest.$('.sheet')&&sql("select a.status from app.pair_asks a join app.pair_people p on p.id=a.asker_id where a.request_id='"+RH+"' and p.phone='0503330003'")==='pending','and the second ask goes through');
+
+  // the rabbi's sign-in ran out: the site says so, and does not pretend the list is empty
+  await dana.tab('staff');await dana.click(dana.$$('[data-act="quick"]').pop());await sleep(900);
+  await dana.click(dana.$('[data-act="mtab"][data-t="pairs"]'));await sleep(300);
+  sql("update app.sessions set expires_at = now() - interval '1 minute'");
+  await dana.click(dana.$('[data-act="pair-admin-remove"]'));await dana.click(dana.$('[data-act="pair-admin-remove"][data-sure]'));await sleep(500);
+  ok(/פג תוקף הכניסה/.test(dana.text())&&!/עוד אין בקשות לשותף/.test(dana.text())&&sql("select status from app.pair_requests where id='"+RH+"'")==='open','after the sign-in ran out the rabbi is asked to sign in again, and nothing was removed');
+
+  // no connection: "mine" says so and does not claim there is nothing
+  const off=open(true);
+  await sleep(1200);await off.tab('mine');
+  ok(/לא הצלחנו לטעון את ההתאמות/.test(off.text())&&!/עוד לא פנית לאף אחד/.test(off.text()),'with no connection, "mine" says so');
 
   server.close();
   console.log(fails?fails+' FAILED of '+n:'PAIR2 OK '+n);process.exit(fails?1:0);

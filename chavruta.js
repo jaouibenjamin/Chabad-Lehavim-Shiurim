@@ -30,9 +30,10 @@ var PAIR_ERR={
   closed:'הבקשה הזאת כבר לא פתוחה.',
   own:'זו הבקשה שלך.',
   declined:'אי אפשר לפנות שוב לבקשה הזאת.',
+  busy:'יש כרגע הרבה פניות. אפשר לנסות שוב מאוחר יותר.',
   not_found:'הפריט לא נמצא. ייתכן שכבר עודכן.'
 };
-var P=null,pairBanner=null,pairBannerTimer=null,pairFilter='all',pairConfirm=null,pairAdmin=null;
+var P=null,pairBanner=null,pairBannerTimer=null,pairFilter='all',pairConfirm=null,pairAdmin=null,pairSeq=0,pairDone=0;
 
 function pairLabel(list,k){var t=list.find(function(x){return x[0]===k});return t?t[1]:k}
 function pairTopic(k){return pairLabel(PAIR_TOPICS,k)}
@@ -106,14 +107,19 @@ function pairNotice(prev,next){
 }
 async function pairRefresh(quiet){
   if(!PAIR_ON)return;
-  var b;
+  var b,seq=++pairSeq;
   try{b=await rpc('pair_board',{p_device:device()});if(!b||!b.ok)throw new Error('board')}
-  catch(e){pairLoad();if(!P.loaded||!quiet){P.loaded=true;P.error=true}if(quiet)return;throw e}
+  catch(e){if(seq<pairDone)return;pairLoad();if(!P.loaded||!quiet){P.loaded=true;P.error=true}if(quiet)return;throw e}
+  /* an answer that was asked for before the one already on screen is out of date */
+  if(seq<pairDone)return;
+  pairDone=seq;
   var prev=P&&P.loaded&&!P.error?P:null;
   P=pairFromBoard(b);
   if(prev)pairNotice(prev,P);
 }
 /* open requests in the topics this person marked, that are not theirs and that they have not asked about */
+/* a look at the server that nobody waits for; what is being typed stays as it is */
+function pairLook(){if(PAIR_ON)pairRefresh(true).then(redraw,function(){})}
 function pairMatches(){
   pairLoad();
   return P.reqs.filter(function(r){return !r.hidden&&!r.mine&&!P.out[r.id]&&P.topics.indexOf(r.topic)>=0});
@@ -141,7 +147,7 @@ function pairPaintBadge(){
 function pairShowBanner(title,text,act,id){
   pairBanner={title:title,text:text,act:act,id:id||''};
   clearTimeout(pairBannerTimer);
-  pairBannerTimer=setTimeout(function(){pairBanner=null;render()},7000);
+  pairBannerTimer=setTimeout(function(){pairBanner=null;redraw()},7000);
 }
 function pairSure(act,id,question,yes){
   return '<div class="sure" role="group" aria-label="'+esc(question)+'"><span class="note">'+esc(question)+'</span><div class="row"><button class="btn sm danger" data-act="'+act+'" data-id="'+id+'" data-sure="1">'+yes+'</button><button class="btn sm quiet" data-act="pair-unsure">לא</button></div></div>';
@@ -196,6 +202,7 @@ function viewPairMine(){
   pairLoad();
   var rows=[];
   if(!P.loaded)return '<div class="dayhead plain"><h3>השותפים שלי ללימוד</h3><span>טוענים</span></div>';
+  if(P.error)return '<div class="dayhead plain"><h3>השותפים שלי ללימוד</h3><span>אין חיבור</span></div><div class="note">לא הצלחנו לטעון את ההתאמות שלך כרגע.</div><div class="row"><button class="btn sm quiet" data-act="pair-retry">ניסיון נוסף</button></div>';
   P.incoming.filter(function(i){return i.st==='pending'}).forEach(function(i){
     var r=pairReq(i.reqId);if(!r)return;
     rows.push('<div class="card"><div class="row between"><h4>'+esc(i.who)+' רוצה ללמוד איתך</h4><span class="pill warn">מחכה לך</span></div>'+
@@ -219,11 +226,12 @@ function viewPairMine(){
         '<div class="meta">פנית אל '+esc(r.who)+' · '+esc(r.when)+'</div>'+
         '<div class="row"><button class="btn sm quiet" data-act="pair-cancel" data-id="'+r.id+'">ביטול הפנייה</button></div>'+
         pairDemoLink('pair-demo-accept',r.id,'דמו: להדגים אישור מהצד השני')+'</div>');
-    else if(st==='declined'||st==='closed')
-      rows.push('<div class="card"><div class="row between"><h4>'+esc(pairTopic(r.topic))+'</h4><span class="pill plain">'+(st==='closed'?'הבקשה הוסרה':'לא התאים הפעם')+'</span></div>'+
+    else if(st==='declined'||st==='closed'||st==='passed')
+      rows.push('<div class="card"><div class="row between"><h4>'+esc(pairTopic(r.topic))+'</h4><span class="pill plain">'+(st==='closed'?'הבקשה הוסרה':st==='passed'?'נמצא שותף אחר':'לא התאים הפעם')+'</span></div>'+
         '<div class="meta">פנית אל '+esc(r.who)+' · '+esc(r.when)+'</div></div>');
-    if(r.mine&&!P.incoming.some(function(i){return i.reqId===r.id&&i.st!=='declined'}))
-      rows.push('<div class="card"><div class="row between"><h4>'+esc(pairTopic(r.topic))+'</h4><span class="pill plain">מחכים לשותף</span></div>'+
+    /* connected: an open request of mine can always be taken down, also while someone waits for an answer */
+    if(r.mine&&(PAIR_ON?!r.hidden:!P.incoming.some(function(i){return i.reqId===r.id&&i.st!=='declined'})))
+      rows.push('<div class="card"><div class="row between"><h4>'+esc(pairTopic(r.topic))+'</h4><span class="pill plain">'+(P.incoming.some(function(i){return i.reqId===r.id&&i.st==='pending'})?'יש פנייה שמחכה לך':'מחכים לשותף')+'</span></div>'+
         '<div class="meta">הבקשה שלך · '+esc(r.when)+' · '+esc(r.where)+'</div>'+
         (pairAsking('pair-remove',r.id)?pairSure('pair-remove',r.id,'להסיר את הבקשה?','כן, להסיר'):
           '<div class="row"><button class="btn sm quiet" data-act="pair-remove" data-id="'+r.id+'">הסרת הבקשה</button></div>')+
@@ -241,6 +249,7 @@ function viewPairMine(){
 /* ---------- the rabbi's view (connected only): requests and how they stand, with no phone numbers ---------- */
 function viewPairAdmin(){
   if(!pairAdmin)return '<div class="empty" role="status"><b>רק רגע</b>טוענים את הבקשות.</div>';
+  if(pairAdmin.error)return '<div class="empty"><b>לא הצלחנו לטעון את הבקשות</b>בודקים את האינטרנט ומנסים שוב.</div><button class="btn wide" data-act="mtab" data-t="pairs">ניסיון נוסף</button>';
   var open=pairAdmin.requests.filter(function(r){return r.status==='open'}).length,matched=pairAdmin.requests.length-open;
   return '<div class="note">'+(pairAdmin.requests.length?'פתוחות: '+open+' · התאמות: '+matched+'. ':'')+'מספרי טלפון לא מוצגים כאן.</div>'+
     (pairAdmin.requests.length?'<div class="list">'+pairAdmin.requests.map(function(r){
@@ -252,8 +261,9 @@ function viewPairAdmin(){
     }).join('')+'</div>':'<div class="empty"><b>עוד אין בקשות לשותף</b>כשמישהו יפתח בקשה, היא תופיע כאן.</div>');
 }
 async function pairAdminLoad(){
-  var r=await rpc('manager_pairs',{p_token:token()});
-  pairAdmin=r&&r.ok?r:{requests:[]};
+  var r;
+  try{r=await rpc('manager_pairs',{p_token:token()})}catch(e){pairAdmin={requests:[],error:true};throw e}
+  pairAdmin=r&&r.ok?r:{requests:[],error:true};
   return r;
 }
 
@@ -383,13 +393,18 @@ async function pairAct(name,el){
       break;
     case 'pair-forget':
       if(!PAIR_ON||!pairAsk(name,el,'me'))break;
-      if(await pairSend('pair_forget',{p_device:device()}))toast('הפרטים שלך נמחקו');
+      if(await pairSend('pair_forget',{p_device:device()})){
+        /* the name and phone kept in this browser for filling forms go too, and so do the marked topics */
+        me=null;sset('localStorage','shiurim-me',null);sset('localStorage',PAIR_LOCAL_KEY,null);P.topics=[];
+        toast('הפרטים שלך נמחקו');
+      }
       break;
     case 'pair-admin-remove':
       if(!PAIR_ON||!pairAsk(name,el,id))break;
       x=await rpc('manager_pair_remove',{p_token:token(),p_request:id});
+      if(await afterSession(x)){pairAdmin=null;break}
       toast(x&&x.ok?'הבקשה הוסרה מהאתר':pairErr(x));
-      await pairAdminLoad();
+      if(await afterSession(await pairAdminLoad()))pairAdmin=null;
       break;
     case 'pair-topic':
       x=el.getAttribute('data-t');
@@ -444,6 +459,8 @@ async function pairSubmit(name,d){
     }else if(!P.out[q.id])P.out[q.id]='pending';
     toast('הפנייה נשלחה. נעדכן כשיגיע אישור');
   }else if(name==='pair-new'){
+    /* the list of topics comes from the server and may have changed since the form was drawn */
+    if(PAIR_ON&&!PAIR_TOPICS.some(function(t){return t[0]===d.topic})){ui.err.pair='הנושא הזה כבר לא ברשימה. בוחרים נושא אחר.';return}
     var topic=PAIR_TOPICS.some(function(t){return t[0]===d.topic})?d.topic:PAIR_TOPICS[0][0],
         part=PAIR_PARTS.some(function(t){return t[0]===d.part})?d.part:'evening',
         place=PAIR_PLACES.some(function(t){return t[0]===d.place})?d.place:PAIR_PLACES[0][0],
@@ -465,9 +482,9 @@ function pairStart(){
   if(!PAIR_ON)return;
   function look(){
     if(document.visibilityState==='hidden'||busy||ui.sheet||pairConfirm||state.role!=='learner'||(ui.tab!=='pair'&&ui.tab!=='mine'))return;
-    pairRefresh(true).then(render);
+    pairLook();
   }
-  pairRefresh(true).then(render);
+  pairLook();
   setInterval(look,20000);
   document.addEventListener('visibilitychange',look);
 }

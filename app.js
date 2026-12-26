@@ -283,7 +283,7 @@ var state={places:[],lessons:[],signups:[],teachers:[],role:'learner',me:null};
 var me=null;try{me=JSON.parse(sget('localStorage','shiurim-me')||'null')}catch(e){me=null}
 var ui={tab:'pair',sel:null,weekOff:0,site:'all',sheet:null,tTab:'mine',mTab:'pending',open:{},confirm:null,err:{},draft:{},msg:{},toast:null,loading:true,fatal:false};
 var toastTimer=null,busy=false;
-function toast(t){ui.toast=t;clearTimeout(toastTimer);toastTimer=setTimeout(function(){ui.toast=null;render()},3600)}
+function toast(t){ui.toast=t;clearTimeout(toastTimer);toastTimer=setTimeout(function(){ui.toast=null;redraw()},3600)}
 function place(id){return state.places.find(function(p){return p.id===id})||{site:'',room:''}}
 function placeName(id){var p=place(id);return p.site+' · '+p.room}
 function lesson(id){return state.lessons.find(function(l){return l.id===id})}
@@ -585,6 +585,30 @@ function render(){
   document.getElementById('app').innerHTML=html;
   pairPaintBadge();
 }
+/* A redraw that nobody asked for (a notice that times out, a look at the server) must not wipe what is being
+   typed: the fields of an open form keep their values, the cursor and the scroll position. */
+function redraw(){
+  if(busy)return;
+  var app=document.getElementById('app'),act=document.activeElement,keep=[],focus=null,sheet=app.querySelector('.sheet'),top=sheet?sheet.scrollTop:0;
+  Array.prototype.forEach.call(app.querySelectorAll('form[data-form]'),function(f){
+    var fn=f.getAttribute('data-form');
+    Array.prototype.forEach.call(f.querySelectorAll('input,select,textarea'),function(el){
+      if(!el.name)return;
+      var pick=el.type==='radio'||el.type==='checkbox',k=[fn,el.name,pick?el.value:null,pick?el.checked:el.value];
+      keep.push(k);
+      if(el===act){focus=k.slice(0,3);try{focus.push(el.selectionStart,el.selectionEnd)}catch(e){}}
+    });
+  });
+  render();
+  function find(k){
+    var f=app.querySelector('form[data-form="'+k[0]+'"]');
+    return f?Array.prototype.filter.call(f.querySelectorAll('input,select,textarea'),function(el){return el.name===k[1]&&(k[2]===null||el.value===k[2])})[0]:null;
+  }
+  keep.forEach(function(k){var el=find(k);if(!el)return;if(k[2]===null)el.value=k[3];else el.checked=k[3]});
+  sheet=app.querySelector('.sheet');if(sheet&&top)sheet.scrollTop=top;
+  var el=focus&&find(focus);
+  if(el){try{el.focus({preventScroll:true});if(typeof focus[3]==='number')el.setSelectionRange(focus[3],focus[4])}catch(e){}}
+}
 
 /* ============ פעולות ============ */
 var ERR={
@@ -673,7 +697,7 @@ async function act(a,el){
   if(a.indexOf('pair-')===0){await pairAct(a,el);return}
   pairConfirm=null;
   switch(a){
-    case 'tab':ui.tab=el.getAttribute('data-t');ui.err={};if(ui.tab==='pair'||ui.tab==='mine')await pairRefresh(true);break;
+    case 'tab':ui.tab=el.getAttribute('data-t');ui.err={};if(ui.tab==='pair'||ui.tab==='mine')pairLook();break;
     case 'day':ui.sel=el.getAttribute('data-d');break;
     case 'week':
       ui.weekOff=Math.max(0,Math.min(4,ui.weekOff+parseInt(el.getAttribute('data-d'),10)));

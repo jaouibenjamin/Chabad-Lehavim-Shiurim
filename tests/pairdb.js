@@ -10,7 +10,7 @@ const has=(o,s)=>JSON.stringify(o).includes(s);
 const denied=q=>{try{sql(q,'anon');return false}catch(e){return /permission denied/.test(String(e.stderr))}};
 
 // 1. the site's role reaches nothing but the public functions
-for(const t of ['pair_people','pair_requests','pair_asks','pair_topics','pair_places'])ok(denied('select * from app.'+t+' limit 1'),'anon cannot read app.'+t);
+for(const t of ['pair_people','pair_requests','pair_asks','pair_topics','pair_places','pair_events'])ok(denied('select * from app.'+t+' limit 1'),'anon cannot read app.'+t);
 ok(denied("select app.pair_me('"+A+"')"),'anon cannot call an internal helper');
 ok(denied("select app.pair_close_request(gen_random_uuid())"),'anon cannot call the close helper');
 ok(denied("insert into app.pair_topics(id,label) values ('zz','בדיקה')"),'anon cannot change the topic list');
@@ -33,6 +33,8 @@ ok(post(A,'דנה מזרחי',PA,{...req,note:'ראו https://example.com'}).err
 ok(post(A,'דנה <b>',PA,req).error==='invalid','markup in a name refused');
 ok(post(A,'דנה מזרחי',PA,{...req,note:'x'.repeat(91)}).error==='invalid','over-long note refused');
 ok(sql('select count(*) from app.pair_people')==='0','a refused post leaves no person behind');
+for(const bad of ['0--5--0--1--2--3--4--5--6--7','050_123_4567','טל ０５０１２３４５６７','כתבו לי t.me/abc','abc.co.il','a@b.co'])ok(sql("select app.pair_bad_text('"+bad+"')")==='t','free text is refused: '+bad);
+for(const fine of ['שני ורביעי 20:00-21:30','אפשר 18:00-19:00 או 20:00-21:00','לאט ובנחת, עם קפה','כיתה ה1, פרק 12'])ok(sql("select app.pair_bad_text('"+fine+"')")==='f','free text is fine: '+fine);
 ok(sql("select app.pair_clean(E'  ד\\u202Eנה \\t\\n  מ\\u200Fזרחי  ')")==='ד נה מ זרחי','control characters and invisible direction marks are stripped from typed text');
 let r=post(A,'  דנה   מזרחי ',PA,req);
 ok(r.ok&&/^[0-9a-f-]{36}$/.test(r.id),'A posts a request');
@@ -80,7 +82,7 @@ ok(bB.mine.asks[0].status==='approved'&&bB.mine.asks[0].phone===PA&&bB.mine.asks
 ok(!has(bA,PD)&&!has(bB,PD),'the matched pair does not get the other asker\'s phone');
 ok(!has(bC,PA)&&!has(bC,PB)&&!has(b0,PA)&&!has(b0,PB)&&!has(bD,PA)&&!has(bD,PB),'nobody else gets the pair\'s phones');
 ok(b0.requests.length===0,'a matched request leaves the open list');
-ok(bD.mine.asks[0].status==='declined','the other asker is told it did not work out');
+ok(bD.mine.asks[0].status==='passed'&&!has(bD,PA),'the other asker sees that someone else was chosen, and gets no phone');
 ok(decide(A,K2,true).error==='closed','a second approval on the same request is refused');
 ok(ask(C,'נועה קדם','0503330003',R1).error==='closed','a matched request takes no new asks');
 ok(sql("select count(*) from app.pair_asks where request_id='"+R1+"' and status='approved'")==='1','one partner per request');
@@ -100,7 +102,7 @@ ok(cancel(B,K1).error==='closed','taking back twice is refused');
 ok(ask(B,'יואב רון',PB,R1).ok,'B asks again');
 ok(decide(A,K1,false).ok,'A says no');
 ok(ask(B,'יואב רון',PB,R1).error==='declined','after a no, B cannot ask again');
-ok(ask(D,'עידו בר',PD,R1).error==='declined','D, declined earlier, cannot ask again either');
+ok(rpc('pair_board',{p_device:D}).mine.asks.length===0&&ask(D,'עידו בר',PD,R1).ok,'D was passed over, never told no, and may ask again now that the request is open');
 ok(!has(rpc('pair_board',{p_device:B}),PA),'a declined asker has no phone');
 r=ask(C,'נועה קדם','0503330003',R1);const K3=r.id;
 ok(cancel(C,K3).ok&&ask(C,'נועה קדם','0503330003',R1).ok&&cancel(C,K3).ok&&ask(C,'נועה קדם','0503330003',R1).ok&&cancel(C,K3).ok,'C asks and takes back three times');
@@ -120,9 +122,23 @@ ok(remove(A,R1).ok&&rpc('pair_board',{p_device:null}).requests.length===0,'A rem
 // 12. limits
 ok(post(A,'דנה מזרחי',PA,{...req,topic:'tanakh'}).ok&&post(A,'דנה מזרחי',PA,{...req,topic:'talmud'}).ok&&post(A,'דנה מזרחי',PA,{...req,topic:'hasidut'}).ok,'three open requests are fine');
 ok(post(A,'דנה מזרחי',PA,{...req,topic:'halakha'}).error==='limit','a fourth open request is refused');
-sql("insert into app.pair_people(device_hash,name,phone) select 'x'||g, 'בדיקה '||g, '0509990000' from generate_series(1,40) g");
-ok(post(key('e'),'אדם חדש','0505550005',req).error==='limit','new people can only appear so fast');
-sql("delete from app.pair_people where device_hash like 'x%'");
+sql("insert into app.pair_events(device_hash,kind) select 'x'||g, 'person' from generate_series(1,40) g");
+ok(post(key('e'),'אדם חדש','0505550005',req).error==='limit'&&sql("select count(*) from app.pair_people where phone='0505550005'")==='0','new people can only appear so fast, and a refused one is not kept');
+sql("delete from app.pair_events where device_hash like 'x%'");
+const ghost='00000000-0000-4000-8000-000000000000';
+ok(ask(key('h'),'אדם שקוף','0505550006',ghost).error==='closed'&&ask(key('h'),'אדם שקוף','0505550006',null).error==='closed'&&sql("select count(*) from app.pair_people where phone='0505550006'")==='0','an ask for a request that is not there adds nobody');
+// a request with many waiting asks says so, and that is not the asker's daily limit
+r=post(key('i'),'רות כהן','0505550007',{...req,topic:'thought'});const RQ=r.id;
+sql("insert into app.pair_people(device_hash,name,phone) select 'q'||g, 'ממתין '||g, '0509990000' from generate_series(1,15) g; insert into app.pair_asks(request_id,asker_id) select '"+RQ+"', id from app.pair_people where device_hash like 'q%'");
+ok(ask(B,'יואב רון',PB,RQ).error==='busy','a request with 15 waiting asks answers busy');
+sql("delete from app.pair_people where device_hash like 'q%'");
+// "delete my details" does not start the limits again, and a no survives it
+r=ask(B,'יואב רון',PB,RQ);ok(r.ok&&decide(key('i'),r.id,false).ok,'the owner says no to B');
+const asksBefore=sql("select count(*) from app.pair_events where kind='ask' and device_hash=app.sha('"+B+"')");
+ok(rpc('pair_forget',{p_device:B}).n===1&&ask(B,'יואב רון',PB,RQ).error==='declined','after deleting details, the no still stands');
+ok(sql("select count(*) from app.pair_events where kind='ask' and device_hash=app.sha('"+B+"')")===asksBefore&&+asksBefore>0,'and the count of today\'s asks is not reset');
+ok(sql("select count(*) from app.pair_events where kind='person' and device_hash=app.sha('"+B+"')")==='2','coming back after a delete counts as a new person again');
+ok(rpc('pair_forget',{p_device:key('i')}).n===1,'tidy up: the owner of that request leaves');
 
 // 13. changing my details
 r=post(B,'יואב רון-לוי','0502220099',{...req,topic:'holidays'});
@@ -156,7 +172,38 @@ ok(post(key('g'),'אדם נוסף','0508880008',{...req,topic:'thought'}).ok,'a 
 ok(sql("select count(*) from app.pair_people where device_hash='old1'")==='0','an old person with nothing live is deleted');
 ok(sql("select count(*) from app.pair_people where device_hash='old2'")==='1','an old person with an open request stays');
 ok(sql("select count(*) from app.pair_requests where status='removed' and created_at < now()-interval '30 days'")==='0','an old removed request is deleted');
+sql("insert into app.pair_requests(person_id,topic,part,place,level,status,created_at,removed_at) select id,'talmud','flex','zoom','new','removed',now()-interval '60 days',now()-interval '2 days' from app.pair_people where device_hash='old2'");
+sql("insert into app.pair_requests(person_id,topic,part,place,level,created_at) select id,'hasidut','flex','zoom','new',now()-interval '100 days' from app.pair_people where device_hash='old2'");
+sql("insert into app.pair_events(device_hash,kind,at) values ('ev-old','ask',now()-interval '3 days'),('ev-no','no',now()-interval '3 days'),('ev-no-old','no',now()-interval '31 days')");
+ok(post(key('g'),'אדם נוסף','0508880008',{...req,topic:'tanakh'}).ok,'another post runs the housekeeping again');
+ok(sql("select count(*) from app.pair_requests where topic='talmud' and status='removed'")==='1','an old request removed two days ago is still there for whoever asked');
+ok(sql("select status from app.pair_requests where topic='hasidut'")==='removed','an open request that found nobody in 90 days comes down');
+ok(sql("select string_agg(device_hash,',' order by device_hash) from app.pair_events where device_hash like 'ev-%'")==='ev-no','old limit rows go, a recent no stays');
 
-// 17. the lessons side still answers
+// 17. two things at the same moment: a match never ends up with nobody on the other side
+{
+  const {spawn,execFileSync}=require('child_process');
+  const DB=process.env.PGDB||'shiurim_test',O=key('o'),S=key('s');
+  const hold=q=>spawn('psql',['-X','-q','-At','-d',DB,'-c',"begin; "+q+"; select pg_sleep(1.5); commit;"],{stdio:'ignore'});
+  const wait=ms=>execFileSync('sleep',[String(ms/1000)]);
+  const state=id=>sql("select r.status||'|'||(select count(*) from app.pair_asks a where a.request_id=r.id and a.status='approved') from app.pair_requests r where r.id='"+id+"'");
+  let rq=post(O,'אורי לב','0501010101',{...req,topic:'avot'}).id,k=ask(S,'שי גל','0502020202',rq).id;
+  // the asker deletes their details first; the approval that was waiting finds nothing to approve
+  let h=hold("select public.pair_forget('"+S+"')");wait(500);
+  let d=decide(O,k,true);
+  ok(d.error==='not_found'&&state(rq)==='open|0','an approval that lost the race to a delete changes nothing, and the request stays open');
+  // the approval goes first; the delete that was waiting reopens the request
+  k=ask(S,'שי גל','0502020202',rq).id;
+  h=hold("select public.pair_decide('"+O+"','"+k+"',true)");wait(500);
+  ok(rpc('pair_forget',{p_device:S}).n===1&&state(rq)==='open|0','a delete that waited for an approval reopens the request');
+  // two matched people delete at the same moment: both go through
+  const rs=post(S,'שי גל','0502020202',{...req,topic:'halakha'}).id;
+  ok(decide(O,ask(S,'שי גל','0502020202',rq).id,true).ok&&decide(S,ask(O,'אורי לב','0501010101',rs).id,true).ok,'two people matched on each other\'s requests');
+  h=hold("select public.pair_forget('"+O+"')");wait(500);
+  ok(rpc('pair_forget',{p_device:S}).n===1,'the second delete waits and goes through');wait(1500);
+  ok(sql("select count(*) from app.pair_people where phone in ('0501010101','0502020202')")==='0','both are gone');
+}
+
+// 18. the lessons side still answers
 ok(rpc('app_bootstrap',{p_device:A}).lessons.length>0,'lessons still load');
 console.log(fails?fails+' FAILED of '+n:'PAIRDB OK '+n);process.exit(fails?1:0);

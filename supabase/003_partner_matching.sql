@@ -38,7 +38,8 @@ create table app.pair_requests (
   level text not null check (level in ('new','some','deep')),
   note text not null default '' check (char_length(note) <= 90),
   status text not null default 'open' check (status in ('open','matched','removed')),
-  created_at timestamptz not null default clock_timestamp()
+  created_at timestamptz not null default clock_timestamp(),
+  removed_at timestamptz
 );
 create index pair_requests_person_idx on app.pair_requests(person_id);
 create index pair_requests_status_idx on app.pair_requests(status, created_at desc);
@@ -48,7 +49,8 @@ create table app.pair_asks (
   asker_id uuid not null references app.pair_people(id) on delete cascade,
   -- pending: waits for the owner. approved: both sides agreed. declined: the owner said no.
   -- cancelled: the asker took it back. closed: the request was removed.
-  status text not null default 'pending' check (status in ('pending','approved','declined','cancelled','closed')),
+  -- passed: the owner chose someone else; nobody said no, so this person may ask again if the request reopens.
+  status text not null default 'pending' check (status in ('pending','approved','declined','cancelled','closed','passed')),
   tries int not null default 1,
   created_at timestamptz not null default clock_timestamp(),
   decided_at timestamptz,
@@ -57,13 +59,26 @@ create table app.pair_asks (
 create index pair_asks_asker_idx on app.pair_asks(asker_id);
 -- a request has one partner at most
 create unique index pair_asks_one_partner on app.pair_asks(request_id) where status = 'approved';
+-- What the limits count. It is kept apart from the people so that "delete my details" cannot be used to start
+-- the count again. It holds the hash of a browser's random key and no name or phone, and it is short-lived:
+-- 'person', 'post' and 'ask' rows go after 2 days, a 'no' (an owner's no that still stands) after 30.
+create table app.pair_events (
+  id bigint generated always as identity primary key,
+  device_hash text not null,
+  kind text not null check (kind in ('person','post','ask','no')),
+  ref uuid,
+  at timestamptz not null default clock_timestamp()
+);
+create index pair_events_kind_idx on app.pair_events(kind, at);
+create index pair_events_device_idx on app.pair_events(device_hash, kind);
 
 alter table app.pair_topics enable row level security;
 alter table app.pair_places enable row level security;
 alter table app.pair_people enable row level security;
 alter table app.pair_requests enable row level security;
 alter table app.pair_asks enable row level security;
-revoke all on app.pair_topics, app.pair_places, app.pair_people, app.pair_requests, app.pair_asks from public, anon, authenticated;
+alter table app.pair_events enable row level security;
+revoke all on app.pair_topics, app.pair_places, app.pair_people, app.pair_requests, app.pair_asks, app.pair_events from public, anon, authenticated;
 
 -- The lists people choose from. Changing a label, hiding a row or adding one needs no change to the site.
 insert into app.pair_topics(id, label, sort) values
@@ -79,11 +94,15 @@ create function app.pair_clean(t text) returns text
 language sql immutable set search_path = '' as
 $$ select btrim(regexp_replace(regexp_replace(left(coalesce(t,''), 400), '[[:cntrl:]\u200B-\u200F\u202A-\u202E\u2066-\u2069]', ' ', 'g'), '\s+', ' ', 'g')) $$;
 
--- free text may not carry a link, markup or something that reads as a phone number:
--- the only way to get a phone number here is an approved ask
+-- Free text may not carry a link, an address, markup or something that reads as a phone number: the only way
+-- to get a phone number here is an approved ask. Hours such as 20:00 are fine. This is a courtesy filter and
+-- not a wall (a number can still be spelled out in words); it only keeps a person from exposing themselves.
 create function app.pair_bad_text(t text) returns boolean
-language sql immutable set search_path = '' as
-$$ select coalesce(t,'') ~* '(https?:|www\.|[<>]|[0-9]([ .-]?[0-9]){6,})' $$;
+language sql immutable set search_path = '' as $$
+  select x ~* '(https?:|www\.|[<>@]|[a-z0-9]\.[a-z]{2,}|[0-9]([ .-]?[0-9]){6,})'
+      or char_length(regexp_replace(regexp_replace(x, '[0-9]{1,2}:[0-9]{2}', '', 'g'), '[^0-9]', '', 'g')) >= 8
+  from (select translate(coalesce(t,''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹０１２３４５６７８９', '012345678901234567890123456789') as x) v
+$$;
 
 -- what everyone may see of a name: the first name and one initial
 create function app.pair_who(p_name text) returns text
@@ -116,12 +135,13 @@ begin
     return;
   end if;
   -- nothing here proves who is behind a new device, so new people can only appear this fast
-  if (select count(*) from app.pair_people where created_at > now() - interval '1 hour') >= 40 then
+  if (select count(*) from app.pair_events where kind = 'person' and at > now() - interval '1 hour') >= 40 then
     o_error := 'limit'; return;
   end if;
   insert into app.pair_people(device_hash, name, phone) values (app.sha(p_device), v_name, v_phone)
     on conflict (device_hash) do update set name = excluded.name, phone = excluded.phone
     returning id into o_id;
+  insert into app.pair_events(device_hash, kind) values (app.sha(p_device), 'person');
 end $$;
 
 -- a request as everyone may see it: no phone, no full name, no person id
@@ -133,23 +153,28 @@ language sql stable set search_path = '' as $$
     'status', r.status, 'at', (extract(epoch from r.created_at) * 1000)::bigint)
 $$;
 
+-- takes a request down; whoever asked or was matched sees that it is gone
+create function app.pair_close_request(p_request uuid) returns void
+language sql set search_path = '' as $$
+  update app.pair_asks set status = 'closed', decided_at = now() where request_id = p_request and status in ('pending','approved');
+  update app.pair_requests set status = 'removed', removed_at = now() where id = p_request;
+$$;
+
 -- Housekeeping, run when someone posts: nothing is kept longer than it is useful.
--- A removed request goes after 30 days. A person with nothing live (no open or matched request, no waiting or
--- approved ask) goes after 180 days, with their name and phone.
+-- An open request that found nobody in 90 days comes down. A removed request goes 30 days after it was removed.
+-- A person with nothing live (no open or matched request, no waiting or approved ask) goes after 180 days,
+-- with their name and phone.
 create function app.pair_tidy() returns void
 language sql set search_path = '' as $$
-  delete from app.pair_requests where status = 'removed' and created_at < now() - interval '30 days';
+  delete from app.pair_events where at < now() - interval '30 days' or (kind <> 'no' and at < now() - interval '2 days');
+  select app.pair_close_request(r.id) from app.pair_requests r where r.status = 'open' and r.created_at < now() - interval '90 days';
+  delete from app.pair_requests where status = 'removed' and coalesce(removed_at, created_at) < now() - interval '30 days';
   delete from app.pair_people p
    where p.created_at < now() - interval '180 days'
      and not exists (select 1 from app.pair_requests r where r.person_id = p.id and r.status in ('open','matched'))
      and not exists (select 1 from app.pair_asks a where a.asker_id = p.id and a.status in ('pending','approved'));
 $$;
 
-create function app.pair_close_request(p_request uuid) returns void
-language sql set search_path = '' as $$
-  update app.pair_asks set status = 'closed', decided_at = now() where request_id = p_request and status in ('pending','approved');
-  update app.pair_requests set status = 'removed' where id = p_request;
-$$;
 
 -- ---------- public API: everyone ----------
 -- The open requests, and for a known device also "mine": my requests with who asked, and my asks.
@@ -187,7 +212,8 @@ begin
                from app.pair_asks a join app.pair_requests r on r.id = a.request_id join app.pair_people o on o.id = r.person_id
                where a.asker_id = v_me.id
                  and (a.status in ('pending','approved')
-                      or (a.status in ('declined','closed') and coalesce(a.decided_at, a.created_at) > now() - interval '14 days')))
+                      or (a.status in ('declined','closed') and coalesce(a.decided_at, a.created_at) > now() - interval '14 days')
+                      or (a.status = 'passed' and r.status = 'matched' and a.decided_at > now() - interval '14 days')))
     ) end);
 end $$;
 
@@ -214,42 +240,60 @@ begin
   select o_id, o_error into v_id, v_err from app.pair_enter(p_device, p_name, p_phone);
   if v_err is not null then return jsonb_build_object('ok', false, 'error', v_err); end if;
   perform 1 from app.pair_people where id = v_id for update;
+  if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;  -- deleted meanwhile
   if exists (select 1 from app.pair_requests where person_id = v_id and topic = v_topic and status = 'open') then
     return jsonb_build_object('ok', false, 'error', 'already');
   end if;
   if (select count(*) from app.pair_requests where person_id = v_id and status = 'open') >= 3
-     or (select count(*) from app.pair_requests where person_id = v_id and created_at > now() - interval '1 day') >= 6
-     or (select count(*) from app.pair_requests where status = 'open') >= 200 then
+     or (select count(*) from app.pair_events where device_hash = app.sha(p_device) and kind = 'post' and at > now() - interval '1 day') >= 6 then
     return jsonb_build_object('ok', false, 'error', 'limit');
+  end if;
+  if (select count(*) from app.pair_requests where status = 'open') >= 200 then
+    return jsonb_build_object('ok', false, 'error', 'busy');
   end if;
   insert into app.pair_requests(person_id, topic, part, days, place, level, note)
     values (v_id, v_topic, v_part, v_days, v_place, v_level, v_note) returning id into v_new;
+  insert into app.pair_events(device_hash, kind, ref) values (app.sha(p_device), 'post', v_new);
   return jsonb_build_object('ok', true, 'id', v_new);
 end $$;
 
 -- "I'd like to learn this with you": the asker's half of the agreement
 create function public.pair_ask(p_device text, p_name text, p_phone text, p_request uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare v_id uuid; v_err text; v_r app.pair_requests; v_a app.pair_asks;
+declare v_id uuid; v_err text; v_r app.pair_requests; v_a app.pair_asks; v_had boolean;
 begin
+  -- an ask for a request that is not there adds nobody
+  if p_request is null or not exists (select 1 from app.pair_requests where id = p_request and status = 'open') then
+    return jsonb_build_object('ok', false, 'error', 'closed');
+  end if;
   select o_id, o_error into v_id, v_err from app.pair_enter(p_device, p_name, p_phone);
   if v_err is not null then return jsonb_build_object('ok', false, 'error', v_err); end if;
+  perform 1 from app.pair_people where id = v_id for update;
+  if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;  -- deleted meanwhile
   select * into v_r from app.pair_requests where id = p_request for update;
   if not found or v_r.status <> 'open' then return jsonb_build_object('ok', false, 'error', 'closed'); end if;
   if v_r.person_id = v_id then return jsonb_build_object('ok', false, 'error', 'own'); end if;
-  if (select count(*) from app.pair_asks where asker_id = v_id and created_at > now() - interval '1 day') >= 10
-     or (select count(*) from app.pair_asks where request_id = p_request and status = 'pending') >= 15 then
+  select * into v_a from app.pair_asks where request_id = p_request and asker_id = v_id for update;
+  v_had := found;
+  if v_had and v_a.status = 'pending' then return jsonb_build_object('ok', false, 'error', 'already'); end if;
+  -- a no from the owner stands (also across "delete my details"), and taking an ask back and sending it again
+  -- has an end. Someone the owner passed over for another partner was never told no, and may ask again.
+  if (v_had and (v_a.status not in ('cancelled','passed') or v_a.tries >= 3))
+     or exists (select 1 from app.pair_events where device_hash = app.sha(p_device) and kind = 'no' and ref = p_request) then
+    return jsonb_build_object('ok', false, 'error', 'declined');
+  end if;
+  if (select count(*) from app.pair_events where device_hash = app.sha(p_device) and kind = 'ask' and at > now() - interval '1 day') >= 10 then
     return jsonb_build_object('ok', false, 'error', 'limit');
   end if;
-  select * into v_a from app.pair_asks where request_id = p_request and asker_id = v_id for update;
-  if found then
-    if v_a.status = 'pending' then return jsonb_build_object('ok', false, 'error', 'already'); end if;
-    -- a no from the owner stands, and taking an ask back and sending it again has an end
-    if v_a.status <> 'cancelled' or v_a.tries >= 3 then return jsonb_build_object('ok', false, 'error', 'declined'); end if;
-    update app.pair_asks set status = 'pending', tries = tries + 1, created_at = clock_timestamp(), decided_at = null where id = v_a.id;
-    return jsonb_build_object('ok', true, 'id', v_a.id);
+  if (select count(*) from app.pair_asks where request_id = p_request and status = 'pending') >= 15 then
+    return jsonb_build_object('ok', false, 'error', 'busy');
   end if;
-  insert into app.pair_asks(request_id, asker_id) values (p_request, v_id) returning * into v_a;
+  if v_had then
+    update app.pair_asks set status = 'pending', tries = tries + 1, created_at = clock_timestamp(), decided_at = null where id = v_a.id;
+  else
+    insert into app.pair_asks(request_id, asker_id) values (p_request, v_id) returning * into v_a;
+  end if;
+  insert into app.pair_events(device_hash, kind, ref) values (app.sha(p_device), 'ask', p_request);
   return jsonb_build_object('ok', true, 'id', v_a.id);
 end $$;
 
@@ -265,10 +309,13 @@ begin
   select * into v_r from app.pair_requests where id = v_a.request_id for update;
   if not found or v_r.person_id <> v_me.id then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
   select * into v_a from app.pair_asks where id = p_ask for update;
+  -- the asker may have deleted their details while this waited for its turn
+  if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
   if v_a.status <> 'pending' or v_r.status <> 'open' then return jsonb_build_object('ok', false, 'error', 'closed'); end if;
   if p_approve then
     update app.pair_asks set status = 'approved', decided_at = now() where id = p_ask;
-    update app.pair_asks set status = 'declined', decided_at = now() where request_id = v_r.id and status = 'pending' and id <> p_ask;
+    -- the others were not told no: the owner chose someone else, and they may ask again if this reopens
+    update app.pair_asks set status = 'passed', decided_at = now() where request_id = v_r.id and status = 'pending' and id <> p_ask;
     update app.pair_requests set status = 'matched' where id = v_r.id;
   else
     update app.pair_asks set status = 'declined', decided_at = now() where id = p_ask;
@@ -287,6 +334,7 @@ begin
   if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
   perform 1 from app.pair_requests where id = v_a.request_id for update;
   select * into v_a from app.pair_asks where id = p_ask for update;
+  if not found then return jsonb_build_object('ok', false, 'error', 'not_found'); end if;
   if v_a.status = 'pending' then
     update app.pair_asks set status = 'cancelled', decided_at = now() where id = p_ask;
   elsif v_a.status = 'approved' then
@@ -318,6 +366,17 @@ declare v_me app.pair_people;
 begin
   select * into v_me from app.pair_me(p_device);
   if v_me.id is null then return jsonb_build_object('ok', true, 'n', 0); end if;
+  perform 1 from app.pair_people where id = v_me.id for update;
+  if not found then return jsonb_build_object('ok', true, 'n', 0); end if;
+  -- Every request this touches (mine, and the ones I asked about) is held first, always in the same order,
+  -- so an approval or another delete running at the same moment waits its turn instead of crossing this one.
+  perform 1 from (select r.id from app.pair_requests r
+                  where r.person_id = v_me.id or r.id in (select a.request_id from app.pair_asks a where a.asker_id = v_me.id)
+                  order by r.id for update) held;
+  -- a no I was given still stands after my details are gone
+  insert into app.pair_events(device_hash, kind, ref)
+    select v_me.device_hash, 'no', a.request_id from app.pair_asks a join app.pair_requests r on r.id = a.request_id
+    where a.asker_id = v_me.id and r.status = 'open' and (a.status = 'declined' or a.tries >= 3);
   -- a request I was matched to goes back to the open list
   update app.pair_requests set status = 'open'
     where status = 'matched' and id in (select request_id from app.pair_asks where asker_id = v_me.id and status = 'approved');
