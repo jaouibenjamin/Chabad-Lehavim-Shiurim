@@ -33,6 +33,7 @@ ok(post(A,'דנה מזרחי',PA,{...req,note:'ראו https://example.com'}).err
 ok(post(A,'דנה <b>',PA,req).error==='invalid','markup in a name refused');
 ok(post(A,'דנה מזרחי',PA,{...req,note:'x'.repeat(91)}).error==='invalid','over-long note refused');
 ok(sql('select count(*) from app.pair_people')==='0','a refused post leaves no person behind');
+ok(sql("select app.pair_clean(E'  ד\\u202Eנה \\t\\n  מ\\u200Fזרחי  ')")==='ד נה מ זרחי','control characters and invisible direction marks are stripped from typed text');
 let r=post(A,'  דנה   מזרחי ',PA,req);
 ok(r.ok&&/^[0-9a-f-]{36}$/.test(r.id),'A posts a request');
 const R1=r.id;

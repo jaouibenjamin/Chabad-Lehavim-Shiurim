@@ -182,7 +182,7 @@ function viewPair(){
   var shown=pairFilter==='all'?open:open.filter(function(r){return r.topic===pairFilter});
   return '<div class="dayhead plain"><h3>מי מחפש שותף ללימוד</h3><span>'+(open.length===0?'עוד אין בקשות':open.length===1?'בקשה אחת פתוחה':open.length+' בקשות פתוחות')+'</span></div>'+
     (open.length?'<div class="filters scrollx">'+[['all','כל הנושאים']].concat(used).map(function(t){
-      return '<button class="fchip'+(pairFilter===t[0]?' on':'')+'" data-act="pair-filter" data-t="'+t[0]+'" aria-pressed="'+(pairFilter===t[0])+'">'+esc(t[1])+'</button>'}).join('')+'</div>'+
+      return '<button class="fchip'+(pairFilter===t[0]?' on':'')+'" data-act="pair-filter" data-t="'+esc(t[0])+'" aria-pressed="'+(pairFilter===t[0])+'">'+esc(t[1])+'</button>'}).join('')+'</div>'+
       '<div class="list">'+shown.map(pairRow).join('')+'</div>'
       :'<div class="empty"><b>עוד אין בקשות פתוחות</b>אפשר לפתוח את הראשונה.</div>')+
     '<div class="panel"><h3>'+(open.length?'לא מצאת את הנושא שלך?':'מה בא לך ללמוד?')+'</h3><div class="note">'+(PAIR_ON?'פותחים בקשה משלך, ומי שסימן את הנושא רואה אותה בפעמון.':'פותחים בקשה משלך, ומי שסימן את הנושא מקבל התראה.')+'</div>'+
@@ -305,7 +305,7 @@ function pairSheet(){
       :P.alerts.slice().sort(function(a,b){return b.at-a.at}).map(function(a){return {id:a.reqId,text:a.text,at:a.at,fresh:false}});
     body='<div class="note">'+(PAIR_ON?'מסמנים נושאים שמעניינים אותך, ורואים כאן כשמישהו מחפש בהם שותף.':'מסמנים נושאים שמעניינים אותך, ומקבלים התראה רק כשמישהו מחפש בהם שותף.')+'</div>'+
       '<div class="topics">'+PAIR_TOPICS.map(function(t){var on=P.topics.indexOf(t[0])>=0;
-        return '<button class="topic'+(on?' on':'')+'" data-act="pair-topic" data-t="'+t[0]+'" aria-pressed="'+on+'">'+esc(t[1])+'</button>'}).join('')+'</div>'+
+        return '<button class="topic'+(on?' on':'')+'" data-act="pair-topic" data-t="'+esc(t[0])+'" aria-pressed="'+on+'">'+esc(t[1])+'</button>'}).join('')+'</div>'+
       (list.length?'<div class="list">'+list.map(function(a){
         return '<button class="card alertrow" data-act="pair-open" data-id="'+a.id+'"><div class="row between"><h4>'+esc(a.text)+'</h4><span class="ago">'+(a.fresh?'חדש · ':'')+pairAgo(a.at)+'</span></div><div class="meta">כי סימנת את הנושא הזה</div></button>'}).join('')+'</div>'
         :'<div class="empty">'+(P.topics.length?(PAIR_ON?'עוד אין בקשות בנושאים שסימנת.':'עוד אין התראות בנושאים שסימנת.'):'עוד לא סימנת נושאים.')+'</div>')+

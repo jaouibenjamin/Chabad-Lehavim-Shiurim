@@ -74,9 +74,10 @@ insert into app.pair_places(id, label, sort) values
 
 -- ---------- internal helpers (not reachable from the API) ----------
 -- tidies typed text; only the start of an over-long value is looked at, and the length checks then refuse it
+-- (control characters and invisible direction marks go, so a name cannot be made to read as something else)
 create function app.pair_clean(t text) returns text
 language sql immutable set search_path = '' as
-$$ select btrim(regexp_replace(regexp_replace(left(coalesce(t,''), 400), '[[:cntrl:]]', ' ', 'g'), '\s+', ' ', 'g')) $$;
+$$ select btrim(regexp_replace(regexp_replace(left(coalesce(t,''), 400), '[[:cntrl:]\u200B-\u200F\u202A-\u202E\u2066-\u2069]', ' ', 'g'), '\s+', ' ', 'g')) $$;
 
 -- free text may not carry a link, markup or something that reads as a phone number:
 -- the only way to get a phone number here is an approved ask
